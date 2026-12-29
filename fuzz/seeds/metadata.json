@@ -1,0 +1,1 @@
+{"policy_decision_point": "https://pdp.example.com/t", "access_evaluation_endpoint": "https://pdp.example.com/t/access/v1/evaluation", "capabilities": ["urn:x"], "signed_metadata": "a.b.c"}

@@ -1,0 +1,1 @@
+{"subject": {"type": "user"}, "action": {"name": "read", "properties": {"method": "GET"}}, "resource": {"type": "doc", "id": "alice"}, "page": {"limit": 2, "token": ""}}

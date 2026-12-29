@@ -1,0 +1,1 @@
+{"subject": {"type": "user", "id": "alice"}, "action": {"name": "read", "properties": {"method": "GET"}}, "options": {"evaluations_semantic": "deny_on_first_deny", "x": 1}, "evaluations": [{"resource": {"type": "doc", "id": "alice"}}, {"resource": {"type": "doc", "id": "alice"}, "context": {}}]}

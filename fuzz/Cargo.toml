@@ -1,0 +1,58 @@
+[package]
+name = "authzen-rust-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+authzen-rust = { path = "../crates/authzen-rust", features = ["server", "signed-metadata"] }
+base64 = "0.23.1"
+http = "1.5"
+http-body = "1.1"
+bytes = "1.12"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+libfuzzer-sys = "0.4.13"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+serde_json = "1"
+tokio = { version = "1.54", features = ["rt", "time"] }
+tower-service = "0.3.3"
+
+[[bin]]
+name = "json"
+path = "fuzz_targets/json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "batch"
+path = "fuzz_targets/batch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "service"
+path = "fuzz_targets/service.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "answer"
+path = "fuzz_targets/answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signed_metadata"
+path = "fuzz_targets/signed_metadata.rs"
+test = false
+doc = false
+bench = false

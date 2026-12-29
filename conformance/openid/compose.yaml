@@ -1,0 +1,116 @@
+# The OpenID Foundation's conformance suite and the PDPs that it tests, in a
+# network without a way out. Nothing is published on the host.
+#
+# The images are those that the suite's own pipeline built for release-v5.3.6,
+# commit 20a8e959e9502c3a48a04c895b06f17afcf9c02e.
+name: authzen-rust-openid
+
+x-pdp: &pdp
+  image: debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+  volumes:
+    - ${PDP:?}:/certification-pdp:ro
+    - ${WORK:?}/tls:/tls:ro
+  read_only: true
+  user: ${OWNER:?}
+  cap_drop: [ALL]
+  networks: [suite]
+  profiles: [pdps]
+
+x-faulty: &faulty
+  <<: *pdp
+  profiles: [faults]
+
+services:
+  mongodb:
+    image: mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
+    networks: [suite]
+  server:
+    image: registry.gitlab.com/openid/conformance-suite@sha256:d138e9c6001468a676446ae817573203f824788b85cda968b7a998428f887510
+    environment:
+      BASE_URL: https://server:8443
+      BASE_MTLS_URL: https://server:8444
+      MONGODB_HOST: mongodb
+      # Accepts API calls without an account.
+      SPRING_PROFILES_ACTIVE: dev
+      JAVA_EXTRA_ARGS: -Xmx1g
+      # The suite's own placeholders. It doesn't start without them.
+      OIDC_GOOGLE_CLIENTID: google-client
+      OIDC_GOOGLE_SECRET: google-secret
+      OIDC_GITLAB_CLIENTID: gitlab-client
+      OIDC_GITLAB_SECRET: gitlab-secret
+    depends_on: [mongodb]
+    networks: [suite]
+  runner:
+    image: python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    command: [python3, -I, /suite/run.py, http://server:8080, /work/targets.json, /work/results]
+    volumes:
+      - ./run.py:/suite/run.py:ro
+      - ${WORK}:/work
+    user: ${OWNER}
+    cap_drop: [ALL]
+    depends_on: [server]
+    networks: [suite]
+    profiles: [run]
+
+  pdp-none:
+    <<: *pdp
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-none:8443", --signing-key, /tls/signing.key, --cert, /tls/pdp.crt, --key, /tls/pdp.key]
+  # An identifier with a path.
+  pdp-api-key:
+    <<: *pdp
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-api-key:8443/tenant-1", --signing-key, /tls/signing.key, --cert, /tls/pdp.crt, --key, /tls/pdp.key, --api-key, suite-api-key]
+  pdp-basic:
+    <<: *pdp
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-basic:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --basic, "suite-pep:suite%2Bsecret%2F%3D"]
+  pdp-mtls:
+    <<: *pdp
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-mtls:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --client-ca, /tls/client-ca.crt]
+  # Without metadata, so the suite calls the default paths.
+  pdp-no-metadata:
+    <<: *pdp
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --api-key, suite-api-key]
+
+  # Faults on purpose: `run.sh faults`.
+  pdp-permit-all:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, permit-all]
+  pdp-deny-all:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, deny-all]
+  pdp-ignore-subject:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, ignore-subject]
+  pdp-ignore-properties:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, ignore-properties]
+  pdp-ignore-defaults:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, ignore-defaults]
+  pdp-ignore-semantic:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, ignore-semantic]
+  pdp-reverse-batch:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, reverse-batch]
+  pdp-search-all:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, search-all]
+  pdp-ignore-limit:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, ignore-limit]
+  pdp-deny-invalid:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, deny-invalid]
+  pdp-drop-request-id:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, drop-request-id]
+  pdp-decision-as-string:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, decision-as-string]
+  pdp-accept-any-key:
+    <<: *faulty
+    command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key]
+
+networks:
+  suite:
+    internal: true

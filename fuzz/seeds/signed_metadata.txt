@@ -1,0 +1,2 @@
+{"alg":"EdDSA","typ":"JWT"}
+{"exp":4102444800,"iss":"https://signer.example.com","policy_decision_point":"https://pdp.example.com","access_evaluation_endpoint":"https://pdp.example.com/access/v1/evaluation","search_action_endpoint":"https://pdp.example.com/actions","capabilities":["urn:ietf:params:authzen:capability:x"]}
