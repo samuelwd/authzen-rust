@@ -1,6 +1,6 @@
-//! A small server for the server suite's own tests: right, or with one fault.
-//! It shows how a server is plugged in as well: see `Pdp::decide` and
-//! `Pdp::find`.
+//! A small server for testing the server suite. It is correct, or has one
+//! fault. `Pdp::decide` and `Pdp::find` also show how a server uses the
+//! reference table.
 
 use std::{
     io,
@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::strict;
 
-/// One thing that the server does wrong.
+/// One fault of the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     AlwaysPermits,
@@ -93,12 +93,16 @@ pub struct Pdp {
     pub authorization: Option<String>,
     pub metadata: bool,
     pub identifier: Option<String>,
-    /// The results on a page if the request has no `page.limit`.
+    /// The maximum number of results on a page if the request has no
+    /// `page.limit`. `None` means no maximum.
     pub page_size: Option<usize>,
-    /// Whether `null` in the place of a default is a denial, and no 400.
+    /// Whether the server denies an evaluation with `null` in place of a
+    /// default, instead of returning 400.
     pub denies_null: bool,
-    /// Whether every second search has its results in another order, and each
-    /// page of several begins with the last result of the page before.
+    /// Whether every second search response has its results in reverse order,
+    /// and each page after the first repeats the last result of the page before
+    /// it. A page with one result isn't repeated, because the search would
+    /// never end.
     pub untidy: bool,
     searches: AtomicUsize,
 }
@@ -291,7 +295,8 @@ impl Pdp {
         Ok(out)
     }
 
-    /// The table's decision: where a server under test asks the table.
+    /// Returns the decision of the reference table. The server under test calls
+    /// the table here.
     fn decide(&self, request: &Value) -> Result<(bool, Option<Map<String, Value>>), ()> {
         let mut request = request.clone();
         if self.is(Fault::IgnoresContext) {
@@ -461,7 +466,8 @@ impl Pdp {
         whole
     }
 
-    /// The table's search: where a server under test asks the table.
+    /// Runs a search in the reference table. The server under test calls the
+    /// table here.
     fn find(&self, kind: Kind, body: &Value) -> Result<String, (u16, String)> {
         let keys = |member: Kind| -> &[&str] {
             if member == kind {
@@ -590,7 +596,7 @@ impl Pdp {
             }
             Some(Fault::EmptyCapabilities) => metadata["capabilities"] = json!([]),
             Some(Fault::NullMetadata) => metadata["signed_metadata"] = json!(null),
-            // {"alg":"none"} and {"iss":"x"}.
+            // The header {"alg":"none"} and the claims {"iss":"x"}.
             Some(Fault::UnsignedMetadata) => {
                 metadata["signed_metadata"] = json!("eyJhbGciOiJub25lIn0.eyJpc3MiOiJ4In0.");
             }

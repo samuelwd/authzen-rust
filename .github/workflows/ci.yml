@@ -16,10 +16,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # rust-toolchain.toml names the version and the components.
+      # rust-toolchain.toml names the version and the components to install.
       - run: rustup show
       - run: sh scripts/check.sh
-  # `rust-version` in Cargo.toml.
+  # Tests with the oldest Rust version that `rust-version` in Cargo.toml allows.
   oldest-rust:
     runs-on: ubuntu-latest
     timeout-minutes: 30

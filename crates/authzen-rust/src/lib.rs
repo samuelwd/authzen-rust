@@ -8,7 +8,7 @@
 //! | `server-fips` | The same server, with the cryptography of page tokens from an OpenSSL [FIPS module][fips]. Replaces `server` |
 //! | `client` | [`client`]: an async and a [blocking](client::blocking::Client) client |
 //! | `signed-metadata` | Verification of `signed_metadata` in the client |
-//! | `fips` | Nothing. A build with it and `server`, `client`, or `signed-metadata` fails |
+//! | `fips` | No code. The build fails if this feature is combined with `server`, `client`, or `signed-metadata` |
 //!
 //! ```
 //! use authzen_rust::{EvaluationRequest, ParseErrorCode};
@@ -26,8 +26,8 @@
 //! The types implement `Serialize` but not `Deserialize`: a derived
 //! `Deserialize` can't reject everything that [`json::parse`] rejects.
 //!
-//! The crates whose types are in the API are re-exported: [`serde_json`], and
-//! with `server` also `bytes`, `http`, `http_body`, and `tower_service`.
+//! The crate re-exports the crates whose types are in its API: [`serde_json`], and with `server`
+//! also `bytes`, `http`, `http_body`, and `tower_service`.
 //!
 //! The [guide] has examples for both sides, and the [reference] lists the
 //! settings, limits, and errors.
@@ -39,7 +39,7 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-// The FIPS build may contain no other cryptography, used or not.
+// A FIPS build must not contain any other cryptography, even if nothing calls it.
 #[cfg(all(feature = "fips", feature = "server"))]
 compile_error!(
     "the feature `fips` can't be used with `server`, whose page tokens don't use the FIPS \
@@ -78,7 +78,7 @@ pub use search::{
     SearchRequest, SearchResponse, SubjectSearchRequest,
 };
 
-/// The examples of the pages, as tests.
+/// Compiles and runs the examples in the documentation pages.
 #[cfg(all(doctest, feature = "server", feature = "signed-metadata"))]
 mod pages {
     #[doc = include_str!("../README.md")]

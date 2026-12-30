@@ -3,14 +3,13 @@
 resolver = "3"
 members = ["crates/*"]
 
-# Less debug information in dev builds: line tables only for the
-# workspace's crates (backtraces keep file and line), none for
-# dependencies.
+# Dev builds have less debug information: only line tables for the workspace's
+# crates, so that backtraces show file and line, and none for dependencies.
 [profile.dev]
 debug = "line-tables-only"
 
-# Dependencies optimised in debug builds, the workspace's crates left
-# unoptimised: tests spend most of their time in the dependencies.
+# Debug builds optimize the dependencies, where the tests spend most of their
+# time, but not the workspace's crates.
 [profile.dev.package."*"]
 debug = false
 opt-level = 2
@@ -39,7 +38,7 @@ zeroize = "1"
 
 [workspace.lints.rust]
 missing_docs = "deny"
-# cargo-fuzz sets it.
+# cargo-fuzz sets `cfg(fuzzing)`.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 unsafe_code = "forbid"
 unused_must_use = "deny"

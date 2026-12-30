@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the AuthZEN plans of the OpenID conformance suite by its API.
+"""Runs the AuthZEN plans of the OpenID conformance suite through the suite's API.
 
     run.py <address of the suite> <targets.json> <folder for the results>
 
@@ -9,10 +9,11 @@ targets.json has a list of PDPs:
      "metadata": ["static", "discovery"], "support": ["core", "properties"],
      "plans": ["evaluation", ...], "fault": "<found|missed>"}
 
-The last four are optional. Every plan runs with every combination of the first
-three. The folder gets results.json, with each test, and summary.md. Exits with
-1 if a test failed or didn't finish. For a PDP with the fault "found" it is the
-other way around: at least one test must fail.
+The last four fields are optional. Every plan runs with every combination of
+"metadata" and "support", except the plan "discovery", which runs once. The program
+writes results.json, with each test, and summary.md into the folder. Exits with 1 if a
+test failed or didn't finish. For a PDP with the fault "found", the reverse applies:
+the program exits with 1 unless a test failed or didn't finish.
 """
 
 import concurrent.futures
@@ -45,7 +46,8 @@ class Suite:
         if query:
             url += "?" + urllib.parse.urlencode(query)
         data = None if body is None else json.dumps(body).encode()
-        # The suite refuses requests that didn't come to its proxy over HTTPS.
+        # The suite expects requests that reached a proxy over HTTPS. This program connects to
+        # the suite directly, so it sets the proxy's header itself.
         headers = {"Content-Type": "application/json", "X-Forwarded-Proto": "https"}
         request = urllib.request.Request(url, data, headers, method=method)
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -164,7 +166,8 @@ def summary(runs):
 
 
 def faults(runs):
-    """How many tests of each plan found the fault of each PDP."""
+    """Returns a table with the number of tests that failed or didn't finish, out of all
+    tests, for each faulty PDP and plan."""
     plans = list(dict.fromkeys(run["plan"] for run in runs))
     lines = ["| Fault | " + " | ".join(plans) + " |", "|---" * (len(plans) + 1) + "|"]
     for name in dict.fromkeys(run["target"] for run in runs):
@@ -189,7 +192,8 @@ def main():
         for name in target.get("plans", PLANS):
             for metadata in target.get("metadata", ["static", "discovery"]):
                 for support in target.get("support", ["core", "properties"]):
-                    # The plan for discovery has no variants.
+                    # The plan for discovery has no variants, so each PDP runs
+                    # it once.
                     if name != "discovery" or (target, name, "", "") not in work:
                         only = name == "discovery"
                         work.append((target, name, *(("", "") if only else (metadata, support))))

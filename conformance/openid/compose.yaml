@@ -1,7 +1,7 @@
 # The OpenID Foundation's conformance suite and the PDPs that it tests, in a
-# network without a way out. Nothing is published on the host.
+# network without access to the outside. No port is published on the host.
 #
-# The images are those that the suite's own pipeline built for release-v5.3.6,
+# The suite's own pipeline built the image of `server` for release-v5.3.6,
 # commit 20a8e959e9502c3a48a04c895b06f17afcf9c02e.
 name: authzen-rust-openid
 
@@ -30,10 +30,10 @@ services:
       BASE_URL: https://server:8443
       BASE_MTLS_URL: https://server:8444
       MONGODB_HOST: mongodb
-      # Accepts API calls without an account.
+      # This profile accepts API calls without an account.
       SPRING_PROFILES_ACTIVE: dev
       JAVA_EXTRA_ARGS: -Xmx1g
-      # The suite's own placeholders. It doesn't start without them.
+      # Placeholder values from the suite. The suite doesn't start without them.
       OIDC_GOOGLE_CLIENTID: google-client
       OIDC_GOOGLE_SECRET: google-secret
       OIDC_GITLAB_CLIENTID: gitlab-client
@@ -55,7 +55,7 @@ services:
   pdp-none:
     <<: *pdp
     command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-none:8443", --signing-key, /tls/signing.key, --cert, /tls/pdp.crt, --key, /tls/pdp.key]
-  # An identifier with a path.
+  # This PDP's identifier has a path.
   pdp-api-key:
     <<: *pdp
     command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-api-key:8443/tenant-1", --signing-key, /tls/signing.key, --cert, /tls/pdp.crt, --key, /tls/pdp.key, --api-key, suite-api-key]
@@ -65,12 +65,12 @@ services:
   pdp-mtls:
     <<: *pdp
     command: [/certification-pdp, --listen, "0.0.0.0:8443", --identifier, "https://pdp-mtls:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --client-ca, /tls/client-ca.crt]
-  # Without metadata, so the suite calls the default paths.
+  # This PDP publishes no metadata, so the suite calls the default paths.
   pdp-no-metadata:
     <<: *pdp
     command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --api-key, suite-api-key]
 
-  # Faults on purpose: `run.sh faults`.
+  # PDPs with deliberate faults, for `run.sh faults`.
   pdp-permit-all:
     <<: *faulty
     command: [/certification-pdp, --listen, "0.0.0.0:8443", --cert, /tls/pdp.crt, --key, /tls/pdp.key, --fault, permit-all]

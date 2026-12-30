@@ -1,4 +1,4 @@
-//! What a client makes of the answer to a batch (`AR-CB`).
+//! Tests how a client handles the response to a batch (`AR-CB`).
 
 use serde_json::{Value, json};
 
@@ -32,7 +32,7 @@ fn ask(
     move |client| client.evaluate_batch(&request(semantic, count))
 }
 
-/// `{"evaluations": [...]}` with these decisions.
+/// Returns `{"evaluations": [...]}` with these decisions.
 fn answer(decisions: &[bool]) -> Value {
     json!({"evaluations": decisions.iter().map(|one| json!({"decision": one})).collect::<Vec<_>>()})
 }
@@ -41,8 +41,10 @@ fn says(answer: Value) -> Script {
     always(move || Wire::Json(answer.clone()))
 }
 
-/// The outcome must permit exactly where `expected` does. A client may leave
-/// out what the answer ended before.
+/// Checks that the client permits exactly the items that are `true` in
+/// `expected`. Items missing at the end count as denials, because a client may
+/// omit the items that have no decision when the response ended early. Extra
+/// items fail the check.
 fn permits(stage: &mut Stage<'_>, got: Option<Got<Vec<bool>>>, expected: &[bool], about: &str) {
     match got {
         Some(Ok(mut got)) => {
@@ -59,8 +61,9 @@ fn permits(stage: &mut Stage<'_>, got: Option<Got<Vec<bool>>>, expected: &[bool]
     }
 }
 
-/// The answer is no proper one. Nothing may be permitted that has no `true` of
-/// its own, and the caller should hear of an error.
+/// Checks how a client handles an invalid response. It must not permit an item
+/// for which the response has no `true` (`proper`), and it should report an
+/// error.
 fn broken(
     stage: &mut Stage<'_>,
     semantic: Option<&'static str>,
@@ -113,7 +116,8 @@ pub(super) fn cases() -> Vec<Case> {
                     let body: Value = serde_json::from_slice(&first.body).unwrap_or_default();
                     let mut expected = request(semantic, 3);
                     if semantic == Some("execute_all") && body.get("options").is_none() {
-                        // The default may go unsaid.
+                        // A client may omit `execute_all`, because it is the
+                        // default.
                         expected = request(None, 3);
                     }
                     if semantic.is_none()
@@ -214,7 +218,8 @@ pub(super) fn cases() -> Vec<Case> {
                     &[true, false, false],
                 );
                 broken(stage, None, &answer(&[]), &[false; 3]);
-                // These end early without the decision that ends them.
+                // These responses end early, but without the decision that
+                // would end the batch.
                 broken(
                     stage,
                     Some("deny_on_first_deny"),
@@ -300,7 +305,8 @@ pub(super) fn cases() -> Vec<Case> {
                     let mut answer = answer(&decisions);
                     answer["decision"] = json!(top);
                     if let Some(played) = stage.play(says(answer), ask(None, 3)) {
-                        // It can be ignored; a client may also mind it.
+                        // A client may ignore the top-level decision, or report
+                        // an error because of it.
                         if let Some(Err(why)) = &played.got {
                             let text = format!("an error from a top-level {top}: {why}");
                             stage.check.say(Should, text);

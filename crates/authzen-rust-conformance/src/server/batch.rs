@@ -1,4 +1,4 @@
-//! Our own cases on the Access Evaluations API (`AR-B`).
+//! This project's own cases for the Access Evaluations API (`AR-B`).
 
 use serde_json::{Value, json};
 
@@ -12,7 +12,7 @@ use crate::report::{Weight, brief};
 const MANY: Endpoint = Endpoint::Evaluations;
 const CORE: Area = Area::BatchCore;
 
-/// A batch without defaults.
+/// Returns a batch without defaults.
 fn all(items: Value) -> Value {
     json!({ "evaluations": items })
 }
@@ -56,14 +56,16 @@ fn defaults() -> Vec<Case> {
         .on_reference(),
         case("AR-B02", "7.1.1", "a member that is given replaces the default whole", &["N4"], Area::BatchProperties, |ctx| {
             let archived = json!({"type": "record", "id": "record-1", "properties": {"status": "archived"}});
-            // Were the default's properties kept, the second would be denied.
+            // If the default's properties were kept, the second evaluation would
+            // be denied.
             ctx.decides_all(
                 &json!({"subject": user("alice"), "action": action("write"), "resource": archived,
                     "evaluations": [{}, {"resource": record("record-1")}]}),
                 &[false, true],
             );
             let admin = json!({"type": "user", "id": "alice", "properties": {"role": "admin"}});
-            // Were the role kept, the second would be permitted.
+            // If the default's role were kept, the second evaluation would be
+            // permitted.
             ctx.decides_all(
                 &json!({"subject": admin, "action": action("write"),
                     "resource": {"type": "record", "id": "record-2", "properties": {"status": "archived"}},
@@ -80,8 +82,9 @@ fn defaults() -> Vec<Case> {
             );
         })
         .on_reference(),
-        // The text is open: null is refused, is no member at all, or is one that
-        // can't be evaluated.
+        // The specification leaves this open. A server may reject the null,
+        // treat the member as absent, or deny the evaluation because it can't be
+        // evaluated.
         case("AR-B04", "7.1.1, 11.5", "null in place of a member that has a default", &["N4", "R87"], CORE, |ctx| {
             for member in ["subject", "action", "resource", "context"] {
                 let mut item = json!({});
@@ -96,7 +99,7 @@ fn defaults() -> Vec<Case> {
                             Some([true]) => ctx.check.note(format!("{member}: the default is used")),
                             Some([false]) => ctx.check.note(format!("{member}: the evaluation is denied")),
                             Some(other) => ctx.check.say(Weight::Must, format!("{other:?} for {member}, which is one evaluation")),
-                            // `batch_of` has said what is wrong.
+                            // `batch_of` has already reported the fault.
                             None => {}
                         }
                     }
@@ -233,9 +236,11 @@ fn order_and_options() -> Vec<Case> {
     ]
 }
 
-/// A semantic that ends early (Section 7.1.2.1): the answer ends with the
-/// deciding evaluation, as in the text's examples, or goes on to the last; or
-/// the server doesn't have the semantic and says so with 400.
+/// Tests a semantic that ends the batch early (Section 7.1.2.1). The response
+/// may end with the deciding evaluation, as in the examples of the
+/// specification. If it also contains later evaluations, the case gets a
+/// warning. A server that doesn't support the semantic must return 400, which
+/// is a warning too.
 fn ends(ctx: &mut Ctx<'_>, semantic: &str, items: &Value, whole: &[bool]) {
     let stop = semantic == "permit_on_first_permit";
     let short = whole
@@ -491,7 +496,7 @@ fn refusals() -> Vec<Case> {
             &["N5", "R72"],
             CORE,
             |ctx| {
-                // A server without the semantic refuses the request as well.
+                // A server that doesn't support the semantic returns 400 too.
                 let lacking = without(alice_reads(), "resource");
                 for (semantic, first) in [
                     ("deny_on_first_deny", bob_writes()),

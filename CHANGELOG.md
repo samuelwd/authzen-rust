@@ -7,7 +7,7 @@ This project uses [Semantic Versioning](https://semver.org). Before version 1.0,
 ### Added
 
 - `server-fips`, a Cargo feature that replaces `server`. It uses the OpenSSL FIPS Provider for all cryptography of the server ([FIPS mode](docs/fips.md)). Page tokens stay the same.
-- `fips`, a Cargo feature that makes a build with other cryptography from authzen-rust fail
+- `fips`, a Cargo feature that can't be combined with `server`, `client`, or `signed-metadata`, which use other cryptography
 
 ### Changed
 

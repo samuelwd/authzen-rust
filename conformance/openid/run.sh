@@ -1,14 +1,16 @@
 #!/bin/sh
-# Runs every AuthZEN plan of the OpenID Foundation's conformance suite, with
-# every variant, against certification-pdp. Needs Docker with Compose, openssl,
-# and Cargo (or PDP=<path to a built certification-pdp for Linux>).
+# Runs the AuthZEN plans of the OpenID Foundation's conformance suite against certification-pdp.
+# Needs Docker with Compose, openssl, and Cargo (or PDP=<path to a built certification-pdp for
+# Linux>).
 #
 #   sh conformance/openid/run.sh [folder for the results]
 #   sh conformance/openid/run.sh faults [folder for the results]
 #
-# The first exits with 1 if a test failed. The second runs the suite against a
-# PDP with each fault of crates/certification-pdp/src/fault.rs, and exits with 1
-# if a fault made no test fail, except for `missed` below. The containers are removed at the end.
+# The first command runs every plan with every variant, and exits with 1 if a test failed or didn't
+# finish. The second runs the suite against one PDP for each fault in
+# crates/certification-pdp/src/fault.rs, and against a PDP that accepts any key. It exits with 1
+# unless the suite finds exactly the faults that aren't in `missed` below. The containers are
+# removed at the end.
 set -eu
 FAULTS=
 if [ "${1:-}" = faults ]; then
@@ -73,18 +75,19 @@ targets = [
     target("basic", "client_secret_basic",
            client={"client_id": "suite-pep", "client_secret": "suite+secret/="}),
     mtls,
-    # The key in a header of its own, and no metadata.
+    # The suite sends the key in the X-API-Key header, and the PDP has no metadata.
     target("no-metadata", "api_key", client={"api_key": "suite-api-key", "api_key_header": "X-API-Key"},
            metadata=["discovery"], plans=apis),
 ]
 if faults := os.environ["FAULTS"].split():
-    # The suite skips its tests of pages if a PDP returns all results at once.
+    # The suite skips its tests of pages if a PDP returns all results at once, so it doesn't find
+    # this fault.
     missed = ["ignore-limit"]
     targets = []
     for name in faults:
         auth, client = "none", None
         if name == "accept-any-key":
-            # The PDP has no authentication, and the suite sends a key.
+            # The suite sends a key, but this PDP checks none.
             auth, client = "api_key", {"api_key": "suite-api-key"}
         targets.append(target(name, auth, client=client, metadata=["static"],
                               plans=[apis[0], "evaluations", *apis[1:]], fault="missed" if name in missed else "found"))

@@ -1,4 +1,4 @@
-//! A small client for the client suite's own tests: strict, or with one fault.
+//! A small client for testing the client suite. It is strict, or has one fault.
 
 use std::{
     sync::{
@@ -20,11 +20,11 @@ use ureq::{
 
 use crate::{jws, strict};
 
-/// The most of an answer that is read.
+/// The maximum number of bytes to read from a response body.
 const MOST: u64 = 4 << 20;
 const PAGES: usize = 200;
 
-/// One thing that the client does wrong.
+/// One fault of the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     MissingPermits,
@@ -54,7 +54,7 @@ pub enum Fault {
     PartIsWhole,
     AnyEntity,
     EndlessPages,
-    /// Not a fault: a client on a busy machine.
+    /// Not a fault: simulates a client on a busy machine.
     SlowPages,
     AnyIdentifier,
     AppendsWellKnown,
@@ -159,7 +159,7 @@ impl Connect for Factory {
     }
 }
 
-/// Plugs the client in.
+/// Returns the factory that the client suite uses to create this client.
 pub fn factory(fault: Option<Fault>) -> Arc<Factory> {
     Arc::new(Factory(fault))
 }
@@ -268,7 +268,7 @@ impl Pep {
         }
     }
 
-    /// The claims of signed metadata, if they are to be believed.
+    /// Returns the claims of signed metadata if every check passes.
     fn signed(&self, text: &Value, keys: &Value, base: &str) -> Got<Map<String, Value>> {
         let claims = if self.is(Fault::AnySignature) {
             jws::claims(text)?
@@ -316,7 +316,8 @@ impl Pep {
         if !self.is(Fault::NoCredentials) {
             request = request.header("authorization", &self.authorization);
         }
-        // Section 10.1.3: the PDP must give it back, and this client insists.
+        // Section 10.1.3: the PDP must return the identifier. This client
+        // rejects a response without the same identifier.
         let id = format!("pep-{}", self.sent.fetch_add(1, Ordering::SeqCst));
         let answer = request.header("x-request-id", &id).send(body.to_string());
         let answer = answer.map_err(|error| error.to_string())?;

@@ -1,7 +1,7 @@
 //! The working group's certification scenario
 //! (`certification/authorization-api-1_0-scenario.md` in github.com/openid/authzen),
-//! section by section. A name is the scenario's own anchor; a word after the
-//! point tells apart the requests of one section.
+//! section by section. Each case is named after an anchor in the scenario. A word
+//! after a dot distinguishes the requests of one section.
 
 use std::collections::BTreeSet;
 
@@ -40,7 +40,7 @@ pub(super) fn cases() -> Vec<Case> {
     cases
 }
 
-/// A case that posts one evaluation and expects one decision.
+/// Returns a case that sends one evaluation and expects this decision.
 fn decides(
     id: &'static str,
     section: &'static str,
@@ -55,7 +55,7 @@ fn decides(
     })
 }
 
-/// A case that posts one request and expects a refusal.
+/// Returns a case that sends one request and expects a rejection.
 fn refuses(
     id: &'static str,
     section: &'static str,
@@ -341,7 +341,8 @@ fn basic() -> Vec<Case> {
     ]
 }
 
-/// Section 5.4.3 of the scenario: 400 or 415.
+/// Checks that the server rejects a body with this media type with status 400 or 415
+/// (Section 5.4.3 of the scenario).
 pub(super) fn refused_type(ctx: &mut Ctx<'_>, kind: &str) {
     let body = alice_reads().to_string();
     if let Some(reply) = ctx.send(ONE, &[("content-type", kind)], body.as_bytes()) {
@@ -354,7 +355,7 @@ pub(super) fn refused_type(ctx: &mut Ctx<'_>, kind: &str) {
     }
 }
 
-/// The identifier sent comes back, unchanged.
+/// Checks that the server returns the request identifier unchanged.
 pub(super) fn echoes(ctx: &mut Ctx<'_>, endpoint: Endpoint, body: &Value) {
     let id = ctx.session.fresh_id();
     let sent = [JSON, ("x-request-id", id.as_str())];
@@ -816,7 +817,7 @@ fn search() -> Vec<Case> {
             &["R30"],
             Core,
             move |ctx| {
-                // Ctx::search holds each member of a page to its type.
+                // `Ctx::search` checks the type of each member of a page.
                 for body in [who(), limited()] {
                     ctx.search(Subject, &body);
                 }
@@ -943,7 +944,8 @@ fn search() -> Vec<Case> {
     cases
 }
 
-/// Sections 7.2.3 and 7.3.3: the results are those of the request without `id`.
+/// Checks that a search ignores the `id` in the request, so that the results are the
+/// same without it (Sections 7.2.3 and 7.3.3 of the scenario).
 fn same_with_id(ctx: &mut Ctx<'_>, kind: Kind, plain: &Value, given: Value) {
     let request = with(plain.clone(), kind.member(), given);
     let Some(without) = ctx.search_all(kind, plain) else {
@@ -968,7 +970,8 @@ fn same_with_id(ctx: &mut Ctx<'_>, kind: Kind, plain: &Value, given: Value) {
     );
 }
 
-/// Section 7.6: a well-formed answer, whatever it holds.
+/// Returns a case that expects a valid response, whatever results it contains
+/// (Section 7.6 of the scenario).
 fn empty(
     id: &'static str,
     section: &'static str,
@@ -1122,7 +1125,7 @@ fn transport_and_discovery() -> Vec<Case> {
             &["R47", "R55", "R56"],
             Discovery,
             |ctx| match ctx.session.unpublished() {
-                // Section 9 only recommends it.
+                // Section 9 only recommends metadata.
                 Some(status) => ctx.check.should(false, || {
                     format!("no metadata (status {status}), so the APIs are at the default paths")
                 }),
@@ -1134,8 +1137,9 @@ fn transport_and_discovery() -> Vec<Case> {
     ]
 }
 
-/// The metadata document, its form checked. Without one the case is not run:
-/// `c-6-6` warns of that, once.
+/// Returns the metadata after checking the form of its response. If the server has
+/// no metadata, marks the case as skipped. Only the case `c-6-6` warns about missing
+/// metadata.
 pub(super) fn metadata(ctx: &mut Ctx<'_>) -> Option<Value> {
     if let Some(status) = ctx.session.unpublished() {
         ctx.check

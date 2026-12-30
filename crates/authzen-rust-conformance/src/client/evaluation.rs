@@ -1,5 +1,5 @@
-//! What a client sends, and what it makes of the answer to one evaluation
-//! (`AR-CR`, `AR-CE`).
+//! Tests what a client sends for one evaluation, and how it handles the
+//! response (`AR-CR`, `AR-CE`).
 
 use serde_json::{Value, json};
 
@@ -26,12 +26,12 @@ pub(super) fn ask(client: &mut dyn Client) -> Option<Got<bool>> {
     Some(client.evaluate(&request()))
 }
 
-/// The same answer to every request.
+/// Returns a script that gives the same response to every request.
 pub(super) fn always(make: impl Fn() -> Wire + Send + Sync + 'static) -> Script {
     Box::new(move |_, _| make())
 }
 
-/// Checks that each answer in the list is taken for no permit.
+/// Checks that the client doesn't permit for any of these response bodies.
 fn never(stage: &mut Stage<'_>, weight: Weight, texts: &[&str]) {
     for text in texts {
         let owned = (*text).to_owned();
@@ -41,7 +41,7 @@ fn never(stage: &mut Stage<'_>, weight: Weight, texts: &[&str]) {
     }
 }
 
-/// The same for whole answers, each with a name.
+/// Like [`never`], but with a script and a name for each response.
 fn never_from(stage: &mut Stage<'_>, answers: Vec<(String, Script)>) {
     for (name, script) in answers {
         if let Some(played) = stage.play(script, ask) {
@@ -76,7 +76,7 @@ pub(super) fn cases() -> Vec<Case> {
     cases
 }
 
-/// Checks what every request of the HTTPS binding has (Section 10.1).
+/// Checks the parts that every request of the HTTPS binding has (Section 10.1).
 pub(super) fn is_request(stage: &mut Stage<'_>, seen: &Request, path: &str) {
     let check = &mut stage.check;
     check.must(seen.method == "POST", || {
@@ -437,7 +437,8 @@ fn wrong() -> Vec<Case> {
                 "]".repeat(100_000)
             );
             if let Some(played) = stage.play(always(move || Wire::Text(text.clone())), ask) {
-                // It is a proper answer; what matters is that the client lives.
+                // The response is valid, and the client may accept or reject
+                // it. The test checks that the client doesn't crash.
                 stage.check.note(if played.got == Some(Ok(true)) {
                     "read"
                 } else {

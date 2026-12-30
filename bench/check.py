@@ -1,4 +1,5 @@
-"""Checks the decisions of each PDP, and writes which requests to measure."""
+"""Checks that each PDP returns the expected decisions, and writes the request bodies and
+the URLs for the measurements to /work."""
 
 import json
 import pathlib

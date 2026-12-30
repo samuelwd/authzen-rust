@@ -1,5 +1,5 @@
-//! Our own cases on the Search APIs (`AR-S`), paging (`AR-P`) and the
-//! metadata (`AR-M`).
+//! This project's own cases for the Search APIs (`AR-S`), paging (`AR-P`), and the metadata
+//! (`AR-M`).
 
 use std::collections::BTreeSet;
 
@@ -80,7 +80,8 @@ fn searches() -> Vec<Case> {
                     continue;
                 }
                 let Some((results, _)) = ctx.search(kind, &request) else { continue };
-                // The fixture's delete needs a property that a search can't give.
+                // In the fixture, the decision for `delete` depends on a property that a search
+                // result doesn't contain.
                 for found in results.into_iter().filter(|found| found["name"] != "delete") {
                     let body = with(request.clone(), kind.member(), found);
                     let decision = ctx.ask(Endpoint::Evaluation, &body).and_then(|answer| answer["decision"].as_bool());
@@ -185,7 +186,8 @@ fn searches() -> Vec<Case> {
     ]
 }
 
-/// The search with the most results that the server's data has.
+/// Returns the search that has the most results in the server's data, with the names of its
+/// results.
 fn long_search(ctx: &Ctx<'_>) -> (Kind, Value, Vec<String>) {
     if ctx.settings.fixture == Fixture::Reference {
         (Resource, folders(), folder_names())
@@ -202,7 +204,8 @@ fn page(body: &Value, page: Value) -> Value {
     with(body.clone(), "page", page)
 }
 
-/// The first page of a search that has more, if the server pages at all.
+/// Requests the first page of a search that has more than one. Marks the case as skipped if the
+/// server doesn't support paging.
 fn first(ctx: &mut Ctx<'_>) -> Option<(Kind, Value, Vec<Value>, String)> {
     let (kind, body, _) = long_search(ctx);
     let (results, answer) = ctx.search(kind, &page(&body, json!({"limit": 1})))?;
@@ -214,10 +217,10 @@ fn first(ctx: &mut Ctx<'_>) -> Option<(Kind, Value, Vec<Value>, String)> {
     Some((kind, body, results, token))
 }
 
-/// Follows the tokens to the end.
+/// Follows the page tokens to the last page, and checks each page and the combined results.
 fn walk(ctx: &mut Ctx<'_>, limit: usize) {
     let (kind, body, expected) = long_search(ctx);
-    // Section 8.3 lets a result come twice, also on two pages.
+    // Section 8.3 allows a result to be returned twice, also on different pages.
     let mut found = BTreeSet::new();
     let mut asked = page(&body, json!({ "limit": limit }));
     for turn in 0.. {
@@ -230,7 +233,7 @@ fn walk(ctx: &mut Ctx<'_>, limit: usize) {
                 "no page in the answer to a request with a token".to_owned()
             });
         if turn == 0 && token.is_empty() && results.len() > limit {
-            // Section 8.2: paging is the server's choice.
+            // Section 8.2: a server may choose whether to use paging.
             ctx.check.note("the server doesn't page");
         } else {
             ctx.check.must(results.len() <= limit, || {
@@ -312,7 +315,8 @@ fn walks() -> Vec<Case> {
                     ),
                     ("limit", page(&body, json!({"limit": 2, "token": token}))),
                 ] {
-                    // An action search has no action: one given is an unknown field.
+                    // An action search has no `action`, so the server would ignore it as an unknown
+                    // member.
                     if kind == Action && what == "action" {
                         continue;
                     }
@@ -407,7 +411,8 @@ fn walks() -> Vec<Case> {
             &["R22", "R25"],
             CORE,
             |ctx| {
-                // The text's rule and its own example disagree (requirements.md, "Ambiguities").
+                // The rule and the example in the specification contradict each other
+                // (requirements.md, "Ambiguities").
                 let Some((kind, body, _, token)) = first(ctx) else {
                     return;
                 };
@@ -534,7 +539,8 @@ fn limits_and_forms() -> Vec<Case> {
             &["R73"],
             CORE,
             |ctx| {
-                // The sender breaks a rule; the receiver's is to ignore what it doesn't know.
+                // The client violates the specification by sending this member, but the server must
+                // ignore members that it doesn't recognize.
                 let (kind, body, _) = long_search(ctx);
                 let Some(reply) = ctx.post(
                     Endpoint::Search(kind),
@@ -595,8 +601,8 @@ fn limits_and_forms() -> Vec<Case> {
     ]
 }
 
-/// Refused, or passed over by a server that doesn't page (Section 7.5.4 of the
-/// scenario).
+/// Checks that a server rejects each page object with status 400. A server that doesn't support
+/// paging may ignore the object (Section 7.5.4 of the scenario), so status 200 is only a warning.
 fn wrong_page(ctx: &mut Ctx<'_>, pages: &[Value]) {
     let (kind, body, _) = long_search(ctx);
     for asked in pages {

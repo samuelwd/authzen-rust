@@ -32,7 +32,7 @@ rows = [json.loads(line) for line in (folder / "rounds.jsonl").open()]
 
 
 def text(value):
-    # Three digits that count.
+    # Shows two decimals below 10, one below 100, and none from 100 on.
     digits = 0 if value >= 100 else 1 if value >= 10 else 2
     return f"{value:,.{digits}f}"
 
@@ -92,9 +92,9 @@ def conditions():
     )
 
 
-# Servers that use `PdpService`, each beside the product that has the same policy.
+# Pairs of a server that uses `PdpService` and the product that runs the same policy.
 SAME_POLICY = [("Rego", "rego-rust-server", "opa"), ("XACML", "xacml-rust-server", "authzforce")]
-# Those that both of a pair have.
+# The APIs that both servers of a pair support.
 SHARED_APIS = {"Rego": ("evaluation", "evaluations"), "XACML": ("evaluation",)}
 
 
@@ -113,7 +113,7 @@ def summary():
                 lines.append(f"| {title} | NOT STEADY | | |")
                 continue
             first, second = (text(statistics.median(row["most"]["rate"] for row in of)) for of in pair)
-            # From the figures as they are shown, rounded down.
+            # The speedup of the rounded rates in the table, rounded down to one decimal.
             tenths = int(Fraction(first.replace(",", "")) * 10 / Fraction(second.replace(",", "")))
             lines.append(
                 f"| {title} | {first} ({SERVERS[ours]}) | {second} ({SERVERS[other]}) | {tenths / 10:.1f}x |"
@@ -127,7 +127,7 @@ if cost.exists():
     found["library"] = cost.read_text()[cost.read_text().index("| Call") :].strip()
     calls = [line for line in found["library"].splitlines() if line.startswith("| `PdpService`")]
     calls = ["| Call | Median, µs | 99th percentile, µs |", "|---|---|---|", *calls]
-    # Without the spread, which is in docs/speed.md.
+    # Leaves out the spread, which is in docs/speed.md.
     found["calls"] = re.sub(r" \([^|]*\)(?= \|)", "", "\n".join(calls))
 if len(sys.argv) == 2:
     print("\n\n".join(found.values()))

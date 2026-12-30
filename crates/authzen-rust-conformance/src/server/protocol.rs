@@ -1,5 +1,5 @@
-//! Our own cases on what holds for every API: the HTTPS binding (`AR-T`), JSON
-//! (`AR-J`), the types of members (`AR-F`) and who is asking (`AR-A`).
+//! This project's own cases for the requirements that apply to every API: the HTTPS binding
+//! (`AR-T`), JSON (`AR-J`), the types of members (`AR-F`), and authentication (`AR-A`).
 
 use std::thread;
 
@@ -32,7 +32,8 @@ fn transport() -> Vec<Case> {
             &["R66"],
             CORE,
             |ctx| {
-                // RFC 9110, Section 8.3.1: a media type may have parameters and has no case.
+                // RFC 9110, Section 8.3.1: the type and subtype are case-insensitive, and a media
+                // type may have parameters.
                 for kind in ["application/json; charset=utf-8", "Application/JSON"] {
                     let body = alice_reads().to_string();
                     if let Some(reply) = ctx.send(ONE, &[("content-type", kind)], body.as_bytes()) {
@@ -85,8 +86,9 @@ fn transport() -> Vec<Case> {
                 let body = alice_reads().to_string();
                 for endpoint in ctx.offered() {
                     for (method, put) in [("GET", None), ("PUT", Some(body.as_bytes()))] {
-                        // The rule is on the request. Nothing says what a server does with
-                        // another method, so each answer but a refusal is only a warning.
+                        // The specification only says which method a client must use, and not how a
+                        // server handles another method. So any response other than a rejection is
+                        // only a warning.
                         match ctx.session.other_method(endpoint, put) {
                             Ok(reply) => {
                                 ctx.check
@@ -184,7 +186,7 @@ fn transport() -> Vec<Case> {
             &["N10"],
             CORE,
             |ctx| {
-                // RFC 9112, Section 7.1: a recipient must be able to read them.
+                // RFC 9112, Section 7.1: a recipient must be able to read chunked bodies.
                 let body = alice_reads().to_string();
                 match ctx.session.in_chunks(ONE, body.as_bytes()) {
                     Ok(reply) if reply.status == 200 => {
@@ -300,7 +302,8 @@ fn transport() -> Vec<Case> {
     ]
 }
 
-/// One of the requests at once: what is wrong with its answer.
+/// Sends one of several concurrent requests. Returns what is wrong with its response, or `None` if
+/// the response is correct.
 fn one_of_many(session: &super::Session, turn: usize) -> Option<String> {
     let (body, expected) = if turn.is_multiple_of(2) {
         (alice_reads(), true)
@@ -320,7 +323,7 @@ fn one_of_many(session: &super::Session, turn: usize) -> Option<String> {
     (decision != Some(expected)).then(|| format!("{decision:?} where {expected} is expected"))
 }
 
-/// Members in the order given, for texts that `json!` can't write.
+/// Returns a request with its members in this order, for JSON that `json!` can't create.
 fn members(subject: &str, action: &str, resource: &str) -> String {
     format!("{{\"subject\":{subject},\"action\":{action},\"resource\":{resource}}}")
 }
@@ -366,7 +369,7 @@ fn json_texts() -> Vec<Case> {
                     body["subject"]["zzz"] = value.clone();
                     body["action"]["zzz"] = value.clone();
                     body["resource"]["zzz"] = value;
-                    // Known elsewhere, unknown here.
+                    // These members are known in other places, but not here.
                     body["subject"]["name"] = json!("bob");
                     body["action"]["id"] = json!("write");
                     body["decision"] = json!(false);
@@ -398,7 +401,7 @@ fn json_texts() -> Vec<Case> {
             &["R73"],
             CORE,
             |ctx| {
-                // bob may not write record-1, and alice may.
+                // bob isn't allowed to write record-1, but alice is.
                 for text in [
                     format!(
                         r#"{{"subject":{BOB},"SUBJECT":{ALICE},"action":{WRITE},"resource":{FIRST}}}"#
@@ -427,7 +430,7 @@ fn json_texts() -> Vec<Case> {
                         r#"{{"subject":{ALICE},"subject":{BOB},"action":{WRITE},"resource":{FIRST}}}"#
                     ),
                     members(r#"{"type":"user","id":"bob","id":"alice"}"#, WRITE, FIRST),
-                    // After the escapes are read (Section 2.3 of RFC 7493).
+                    // The names are the same after unescaping (RFC 7493, Section 2.3).
                     members(
                         r#"{"type":"user","id":"bob","\u0069d":"alice"}"#,
                         WRITE,
@@ -649,7 +652,8 @@ fn json_texts() -> Vec<Case> {
     ]
 }
 
-/// The text leaves two answers open: the right decision, or a refusal.
+/// Checks a response for which the specification allows two outcomes: the correct decision, or a
+/// rejection with status 400.
 pub(super) fn either(ctx: &mut Ctx<'_>, reply: &Reply, expected: bool, what: &str) {
     if reply.status == 400 {
         ctx.check.note(format!("{what}: refused"));
@@ -665,12 +669,13 @@ pub(super) fn either(ctx: &mut Ctx<'_>, reply: &Reply, expected: bool, what: &st
     }
 }
 
-/// Section 11.7: whatever becomes of this request, the next one is answered.
+/// Section 11.7: checks that the server still answers the next request, whatever its response to
+/// this one is.
 pub(super) fn harmless(ctx: &mut Ctx<'_>, what: &str, endpoint: Endpoint, body: &str) {
     if !ctx.offers(endpoint) {
         return;
     }
-    // A server may close the line on a body it doesn't want to read.
+    // A server may close the connection instead of reading the whole body.
     match ctx
         .session
         .send(endpoint, Identity::Own, &[JSON], body.as_bytes())
@@ -686,7 +691,7 @@ pub(super) fn harmless(ctx: &mut Ctx<'_>, what: &str, endpoint: Endpoint, body: 
     ctx.decides(ONE, &alice_reads(), true);
 }
 
-/// Every kind of JSON value but the one that is right.
+/// Returns a value of each JSON type except `right` and null.
 fn wrong(right: &str) -> Vec<Value> {
     [
         ("string", json!("alice")),
@@ -712,7 +717,8 @@ fn wrong_kinds(
     case(id, section, title, requirements, CORE, move |ctx| {
         let mut values = wrong(right);
         if !path.ends_with("properties") && path != "/context" {
-            // A required member; for the others see AR-J12.
+            // A null is wrong here because the member is required. AR-J12 tests null for the
+            // optional members.
             values.push(json!(null));
         }
         for value in values {
@@ -833,7 +839,8 @@ fn fields() -> Vec<Case> {
             &["R5", "R6", "R7", "R8", "R10"],
             CORE,
             |ctx| {
-                // They are strings, and they are there; nobody has a right by them.
+                // Empty strings are valid strings, so the members aren't missing. But no rule
+                // permits access for them.
                 for body in [
                     evaluation(user(""), action("write"), record("record-1")),
                     evaluation(subject("", "alice"), action("write"), record("record-1")),

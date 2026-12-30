@@ -1,6 +1,6 @@
-//! Batches: a request reads the same after it is written, its defaults fill
-//! every evaluation, and an answer is accepted only by the rule of its
-//! semantic.
+//! Fuzzes batches. A request must stay the same after it is written and read
+//! again, its defaults must apply to every evaluation, and a response must be
+//! accepted only if it follows the rule of its semantic.
 
 #![no_main]
 
@@ -19,7 +19,8 @@ fn request(body: &[u8]) {
     };
     assert_eq!(resolved.len(), request.evaluations.len().max(1));
     for (item, whole) in request.evaluations.iter().zip(&resolved) {
-        // An error is a `null` in the place of a default.
+        // An evaluation is an error only if it has `null` where there is a
+        // default.
         let Ok(whole) = whole else {
             assert!(serde_json::to_string(item).unwrap().contains(":null"));
             continue;
@@ -34,7 +35,9 @@ fn request(body: &[u8]) {
     }
 }
 
-/// `bytes`: the semantic, the number of evaluations, and a decision each.
+/// Takes the semantic from the first byte of `bytes`, the number of evaluations
+/// (0 to 15) from the second, and one decision from each of the next bytes, up
+/// to 20.
 fn answer(bytes: &[u8]) {
     let [semantic, asked, decisions @ ..] = bytes else {
         return;

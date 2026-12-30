@@ -1,8 +1,9 @@
-//! Everything cryptographic that the server asks of others: SHA-256,
-//! HMAC-SHA256, and random numbers. No other file of the server calls such a
-//! library.
+//! The cryptography of the server: SHA-256, HMAC-SHA256, and random keys. Only
+//! this module calls cryptographic libraries. `fips.rs` uses the OpenSSL FIPS
+//! module, and `rustcrypto.rs` uses the `RustCrypto` crates.
 //!
-//! What goes wrong in `update` is kept and returned by `finish` or `verify`.
+//! `Digest::update` and `Mac::update` don't return errors. If one fails, the next
+//! call of `finish` or `verify` returns its error.
 
 #[cfg(feature = "fips")]
 mod fips;
@@ -14,7 +15,8 @@ pub(super) use fips::{Digest, Mac, random_key, ready};
 #[cfg(not(feature = "fips"))]
 pub(super) use rustcrypto::{Digest, Mac, random_key, ready};
 
-/// Why no digest, MAC, or random number could be made, for the operator.
+/// Why a digest, MAC, or random key couldn't be created. The text is for the
+/// operator of the server, not for the PEP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Failed(String);
 
@@ -49,8 +51,8 @@ mod tests {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// FIPS 180-4's examples: no byte, one block, two blocks, and a million
-    /// letters.
+    /// The examples of FIPS 180-4: an empty message, one block, two blocks, and a
+    /// million letters.
     #[test]
     fn sha256_has_the_published_results() {
         for (message, expected) in [
@@ -75,8 +77,9 @@ mod tests {
         }
     }
 
-    /// RFC 4231, with zeros after the key up to 32 bytes: HMAC adds the same
-    /// ones itself, so the results are the published ones.
+    /// The test cases of RFC 4231. Their keys are shorter than 32 bytes, so they
+    /// are filled up with zeros. HMAC pads a key with zeros too, so the published
+    /// results still apply.
     #[test]
     fn hmac_has_the_published_results() {
         let key = |bytes: &[u8]| {
@@ -112,9 +115,9 @@ mod tests {
         }
     }
 
-    /// The same messages, whole and in parts of many sizes, by the `RustCrypto`
-    /// crates called directly. With `server-fips` those are the other
-    /// implementation.
+    /// Compares this module with direct calls of the `RustCrypto` crates, for
+    /// messages passed whole and in parts of different sizes. With `server-fips`,
+    /// this compares OpenSSL with `RustCrypto`.
     #[test]
     fn both_implementations_agree_however_a_message_is_divided() {
         let message: Vec<u8> = (0..5000_u32).map(|i| (i * i % 251) as u8).collect();

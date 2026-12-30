@@ -1,4 +1,4 @@
-//! Server and client certificates.
+//! Tests of server certificates, client certificates, and proxies.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -47,7 +47,8 @@ impl Authority {
     }
 }
 
-/// A PDP that permits everything to a PEP with a certificate of `clients`.
+/// Starts a PDP that permits everything. If `clients` is given, a PEP needs a
+/// certificate from that authority.
 async fn start(server: Leaf, clients: Option<&Authority>) -> String {
     start_with(server, clients, |_| ok(r#"{"decision":true}"#)).await
 }
@@ -78,7 +79,7 @@ async fn start_with(
     url
 }
 
-/// TLS with this certificate, and these protocols (ALPN).
+/// Returns a TLS acceptor with this certificate and these ALPN protocols.
 fn acceptor(server: Leaf, clients: Option<&Authority>, protocols: &[&[u8]]) -> TlsAcceptor {
     let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
     let config = ServerConfig::builder_with_provider(provider.clone())
@@ -167,8 +168,9 @@ async fn a_client_certificate_authenticates_the_pep() {
 
 const ROLE: &str = "AUTHZEN_RUST_TEST_ROLE";
 
-/// Runs a test again in a process with these variables, where `ROLE` tells it
-/// what to do. They are settings of the whole process.
+/// Runs a test again in a new process with these environment variables, because
+/// they apply to the whole process. The variable `ROLE` tells the test what to
+/// do there.
 async fn again(test: &str, role: &str, variables: &[(&str, &str)]) {
     let mut again = tokio::process::Command::new(std::env::current_exe().unwrap());
     for other in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"] {
@@ -186,8 +188,8 @@ async fn again(test: &str, role: &str, variables: &[(&str, &str)]) {
     );
 }
 
-/// The authorities of the system are what `SSL_CERT_FILE` names, and the
-/// certificate of the PDP is from one of them.
+/// `SSL_CERT_FILE` sets the authorities that the system trusts. One of them
+/// issued the certificate of the PDP.
 #[tokio::test]
 async fn only_the_given_authorities_are_trusted_if_you_say_so() {
     let Ok(url) = std::env::var(ROLE) else {
@@ -210,7 +212,8 @@ async fn only_the_given_authorities_are_trusted_if_you_say_so() {
     assert_eq!(result(only).await, Some(ErrorKind::Connect));
 }
 
-/// Without `use_system_proxy`, for `https` and for `http`.
+/// Checks that without `use_system_proxy`, neither `https` nor `http` requests
+/// use the proxy.
 #[tokio::test]
 async fn the_proxy_of_the_environment_is_ignored() {
     if std::env::var(ROLE).is_err() {
@@ -231,7 +234,8 @@ async fn the_proxy_of_the_environment_is_ignored() {
     assert_eq!(pdp.seen().len(), 1);
 }
 
-/// The scheme of each URL decides about the proxy, not that of the identifier.
+/// Whether a request uses the proxy depends on the scheme of its own URL, not
+/// on the scheme of the identifier.
 #[tokio::test]
 async fn an_http_url_never_uses_the_proxy() {
     let Ok(role) = std::env::var(ROLE) else {
@@ -240,7 +244,7 @@ async fn an_http_url_never_uses_the_proxy() {
             let test = "tls::an_http_url_never_uses_the_proxy";
             again(test, name, &[(name, &proxy.url)]).await;
         }
-        // Only the request for a tunnel to the `https` URL came to the proxy.
+        // The proxy got only the request for a tunnel to the `https` URL.
         let seen = proxy.seen();
         assert!(
             seen.iter()
@@ -268,7 +272,7 @@ async fn an_http_url_never_uses_the_proxy() {
         .discover()
         .await;
     if role == "HTTPS_PROXY" {
-        // The proxy doesn't open a tunnel.
+        // The proxy doesn't open a tunnel, so the connection fails.
         assert_eq!(*client.unwrap_err().kind(), ErrorKind::Connect);
     } else {
         assert!(client.unwrap().is_unconditional_permit(&ask()).await);
@@ -276,7 +280,8 @@ async fn an_http_url_never_uses_the_proxy() {
     }
 }
 
-/// The debug data of a `GOAWAY` frame is in the error of the HTTP library.
+/// The error of the HTTP library contains the debug data of the `GOAWAY` frame.
+/// The client must not show it.
 #[tokio::test]
 async fn the_text_of_a_goaway_frame_isn_t_shown() {
     let authority = Authority::new();
@@ -291,8 +296,9 @@ async fn the_text_of_a_goaway_frame_isn_t_shown() {
         let mut stream = acceptor.accept(stream).await.unwrap();
         let mut buffer = vec![0; 4096];
         assert!(stream.read(&mut buffer).await.unwrap() > 0);
-        // An empty SETTINGS frame, and after the request a GOAWAY frame: its
-        // length, type, flags, stream, last stream, and ENHANCE_YOUR_CALM.
+        // Send an empty SETTINGS frame. After the request, send a GOAWAY frame:
+        // its length, type, flags, stream, last stream, and the error code
+        // ENHANCE_YOUR_CALM.
         stream
             .write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0])
             .await
@@ -314,7 +320,7 @@ async fn the_text_of_a_goaway_frame_isn_t_shown() {
     assert!(shown.contains("error sending request"), "{shown}");
 }
 
-/// The server accepts the connection, and never answers the TLS handshake.
+/// The TCP connection opens, but nothing responds to the TLS handshake.
 #[tokio::test]
 async fn a_connection_that_takes_too_long_is_an_error_of_its_own() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

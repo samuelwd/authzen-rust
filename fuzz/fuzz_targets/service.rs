@@ -1,5 +1,6 @@
-//! The whole service. Any body gets a JSON object with a status that the
-//! service names, and no page token is accepted but its own.
+//! Fuzzes the whole service. It must respond to any body within the size limit
+//! with a JSON object and the status 200 or 400, and must accept only its own
+//! page tokens.
 
 #![no_main]
 
@@ -45,7 +46,7 @@ impl Pdp for Toy {
     }
 }
 
-/// A body in one piece.
+/// A body that arrives in one piece.
 struct Bytes(Option<bytes::Bytes>);
 
 impl http_body::Body for Bytes {
@@ -92,7 +93,7 @@ fuzz_target!(|bytes: &[u8]| {
             assert_eq!(body["decision"], request.subject.id == request.resource.id);
         }
     }
-    // The bytes as the token of a search that is otherwise correct.
+    // Use the bytes as the page token of a search that is otherwise valid.
     let search = |token: &str| {
         let body = value!({
             "subject": { "type": "user" },
@@ -113,13 +114,13 @@ fuzz_target!(|bytes: &[u8]| {
     {
         assert_eq!(search(token).0, 400);
     }
-    // The bytes as changes to a token of the service's own.
+    // Use the bytes as changes to a page token from the service.
     let mut changed = issued.clone().into_bytes();
     for [at, to] in bytes.as_chunks().0 {
         let at = usize::from(*at) % changed.len();
         changed[at] = to & 0x7F;
     }
     let changed = String::from_utf8(changed).unwrap();
-    // A NUL or the like is in the JSON as an escape sequence.
+    // Control characters such as NUL are escaped in the JSON.
     assert_eq!(search(&changed).0 == 200, changed == *issued);
 });

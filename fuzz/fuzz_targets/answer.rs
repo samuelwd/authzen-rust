@@ -1,4 +1,5 @@
-//! What a client reads from a PDP: never a permit that isn't there.
+//! Fuzzes what a client reads from a PDP. It must never report a permit that
+//! isn't in the response.
 
 #![no_main]
 

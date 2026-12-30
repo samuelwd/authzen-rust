@@ -8,7 +8,7 @@ readme = "README.md"
 keywords = ["authzen", "openid", "authorization", "pdp", "pep"]
 categories = ["authentication", "web-programming"]
 rust-version.workspace = true
-# It needs the conformance suite, which isn't published.
+# tests/conformance.rs needs the conformance suite, which isn't published.
 exclude = ["tests/conformance.rs", "tests/conformance"]
 description = "OpenID AuthZEN Authorization API 1.0: types, server, and client"
 
@@ -34,9 +34,9 @@ server = [
   "dep:tower-service",
   "dep:zeroize",
 ]
-# The same server, whose page tokens use an OpenSSL FIPS module that the host has
-# made its process's default provider. It takes the place of `server`
-# (docs/fips.md).
+# Replaces `server`. The same server, but page tokens use the OpenSSL FIPS
+# module, which the host must load and select with the default properties of its
+# process (docs/fips.md).
 server-fips = [
   "fips",
   "dep:base64",
@@ -49,8 +49,8 @@ server-fips = [
   "dep:tower-service",
   "dep:zeroize",
 ]
-# Adds nothing. A build with it and a feature that brings other cryptography,
-# which is each of the others but `server-fips`, fails.
+# Adds no code. The build fails if `fips` is combined with `server`, `client`, or
+# `signed-metadata`, because they use cryptography outside the FIPS module.
 fips = []
 # The client for a PEP.
 client = ["dep:getrandom", "dep:http", "dep:reqwest", "dep:tokio"]

@@ -1,4 +1,5 @@
-//! The line to the server under test: its addresses, and one request at a time.
+//! The connection to the server under test: its addresses, and functions that
+//! send requests.
 
 use std::{
     io::{Read, Write},
@@ -19,7 +20,7 @@ use ureq::{
 use crate::table::Kind;
 
 const JSON: &str = "application/json";
-/// The largest answer that is read.
+/// The maximum number of bytes to read from a response body.
 const MOST: u64 = 64 << 20;
 
 /// An API of the HTTPS binding (Section 10.1, Table 1).
@@ -60,7 +61,7 @@ impl Endpoint {
     }
 }
 
-/// An answer, as it came.
+/// A response as it was received.
 #[derive(Clone, Debug)]
 pub(crate) struct Reply {
     pub(crate) status: u16,
@@ -94,14 +95,14 @@ impl Reply {
     }
 }
 
-/// The credentials a request is sent with.
+/// The credentials to send with a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Identity {
-    /// Those given for the run.
+    /// The credentials from the settings.
     Own,
-    /// None.
+    /// No credentials.
     Nobody,
-    /// Ones that can't be right.
+    /// Invalid credentials.
     Wrong,
 }
 
@@ -110,17 +111,18 @@ pub(crate) struct Session {
     timeout: Duration,
     ca_pem: Option<String>,
     base: String,
-    /// The PDP's identifier, which its metadata is published for.
+    /// The PDP's identifier, which its metadata should contain.
     pub(crate) identifier: String,
     headers: Vec<(String, String)>,
     pub(crate) authorization: Option<String>,
-    /// The metadata's answer, or why there is none.
+    /// The response to the request for the metadata, or the reason why there is
+    /// none.
     pub(crate) metadata: Result<Reply, String>,
     counter: AtomicU64,
 }
 
-/// Where the metadata of `identifier` is: the well-known string goes between
-/// the host and the path (Section 9.2).
+/// Returns the URL of the metadata for `identifier`. The well-known string goes
+/// between the host and the path (Section 9.2).
 pub(crate) fn metadata_url(identifier: &str) -> String {
     let start = identifier.find("://").map_or(0, |at| at + 3);
     let host_ends = identifier[start..]
@@ -158,23 +160,24 @@ impl Session {
         Ok(session)
     }
 
-    /// The metadata's object, if there is one with status 200.
+    /// Returns the metadata if its response has status 200 and contains JSON.
     pub(crate) fn published(&self) -> Option<Value> {
         let reply = self.metadata.as_ref().ok()?;
         (reply.status == 200).then(|| reply.json())??.into()
     }
 
-    /// The status of a server without metadata, which Section 9 allows: there is
-    /// nothing at its address. Any other status but 200 is a fault.
+    /// Returns the status if it shows that the server has no metadata, which
+    /// Section 9 allows: 404 or 410. Any other status except 200 is a fault.
     pub(crate) fn unpublished(&self) -> Option<u16> {
         let status = self.metadata.as_ref().ok()?.status;
         [404, 410].contains(&status).then_some(status)
     }
 
-    /// Where to send a request for `endpoint`: where the metadata says, the
-    /// default path if there is no metadata, and nowhere if the metadata
-    /// doesn't name it. An address under the PDP's identifier is taken to be
-    /// under the base URL, so that a server can be tested behind its proxy.
+    /// Returns the address for requests to `endpoint`: the address in the
+    /// metadata, or the default path if there is no metadata. Returns `None` if
+    /// the metadata doesn't contain the endpoint. If the address is below the
+    /// PDP's identifier, replaces the identifier with the base URL, so that a
+    /// server can be tested without its reverse proxy.
     pub(crate) fn address(&self, endpoint: Endpoint) -> Option<String> {
         let default = format!("{}{}", self.base, endpoint.path());
         let Some(metadata) = self.published() else {
@@ -199,7 +202,7 @@ impl Session {
         read(self.dressed(self.agent.get(url)).call())
     }
 
-    /// The same request by another method: GET without a body, or PUT.
+    /// Sends a request with another method: PUT with a body, or GET without one.
     pub(crate) fn other_method(
         &self,
         endpoint: Endpoint,
@@ -215,7 +218,7 @@ impl Session {
         }
     }
 
-    /// A POST in chunks, without a length.
+    /// Sends a POST request in chunks, without a `Content-Length`.
     pub(crate) fn in_chunks(&self, endpoint: Endpoint, body: &[u8]) -> Result<Reply, String> {
         let url = self.known(endpoint)?;
         let request = self.agent.post(&url).header("content-type", JSON);
@@ -226,8 +229,8 @@ impl Session {
         )
     }
 
-    /// POSTs one after the other, on one connection as long as the server
-    /// keeps it.
+    /// Sends POST requests one after the other, over one connection as long as
+    /// the server keeps it open.
     pub(crate) fn in_a_row(
         &self,
         endpoint: Endpoint,
@@ -244,8 +247,8 @@ impl Session {
             .collect()
     }
 
-    /// Connections that each send the start of a request and then nothing.
-    /// `None` if the server's address is not a plain http one.
+    /// Opens connections that each send the start of a request and then nothing.
+    /// Returns `None` if the server's address doesn't use `http`.
     pub(crate) fn stalled(&self, endpoint: Endpoint, count: usize) -> Option<Vec<TcpStream>> {
         let url = self.known(endpoint).ok()?;
         let (host, path) = url.strip_prefix("http://")?.split_once('/')?;
@@ -271,7 +274,7 @@ impl Session {
             .ok_or_else(|| "the metadata doesn't name it".to_owned())
     }
 
-    /// With the headers of every request, and the run's own credentials.
+    /// Adds the headers from the settings and the credentials from the settings.
     fn dressed<B>(&self, mut request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
         for (name, value) in &self.headers {
             request = request.header(name, value);
@@ -282,7 +285,8 @@ impl Session {
         }
     }
 
-    /// A POST of any bytes, with these headers and those of every request.
+    /// Sends these bytes in a POST request, with these headers and the headers
+    /// from the settings.
     pub(crate) fn send(
         &self,
         endpoint: Endpoint,
@@ -366,7 +370,8 @@ fn agent(timeout: Duration, ca_pem: Option<&str>, idle: usize) -> Result<Agent, 
 mod tests {
     use super::metadata_url;
 
-    /// Section 9.2: between the host and the path, with the text's own example.
+    /// Checks that the well-known string goes between the host and the path,
+    /// including the example in Section 9.2.
     #[test]
     fn the_well_known_string_goes_before_the_path() {
         for (identifier, expected) in [

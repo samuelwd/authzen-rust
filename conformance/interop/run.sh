@@ -5,7 +5,8 @@
 #
 #   sh conformance/interop/run.sh [folder for the files]
 #
-# Not all of the files have a license, so this fetches them.
+# Some of these files have no license, so the script downloads them instead of
+# keeping copies in this repository.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)

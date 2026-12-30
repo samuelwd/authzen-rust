@@ -69,7 +69,7 @@ activate = 1
 default_properties = fips=yes
 ```
 
-- **`default_properties = fips=yes`:** Required. The server isn't built without it, also if the module is the only provider.
+- **`default_properties = fips=yes`:** Required. The server isn't built without it, even if the module is the only provider.
 - **`base`:** Reads and writes keys. It has no cryptography.
 - **`default`:** Not needed. If your program loads it too, it can't answer while `default_properties` is `fips=yes`.
 
@@ -80,9 +80,9 @@ authzen-rust checks the module when it builds the server, and before each crypto
 1. SHA-256 requested with `provider=fips,fips=yes` is available.
 2. SHA-256 requested by name only is the same object.
 3. MD5 requested by name only is refused, and X25519 too, unless the module offers it as approved.
-4. SHA-256 and an HMAC key requested with `provider!=fips` are refused as unsupported. When it builds the server, Ed25519 is too.
+4. SHA-256 and HMAC keys requested with `provider!=fips` are refused as unsupported. When it builds the server, it checks the same for Ed25519 keys.
 
-The properties of a request are combined with `default_properties`, so check 4 fails if any other provider offers one of these algorithms with `fips=yes`, also if it can only generate keys. It also fails for a method that your program has set for HMAC or Ed25519 keys in place of a provider's. OpenSSL's `default` provider doesn't offer them with that property.
+The properties of a request are combined with `default_properties`, so check 4 fails if another provider offers one of these algorithms with `fips=yes`, even if it can only generate keys. OpenSSL's `default` provider doesn't set that property. Check 4 also fails if your program replaced OpenSSL's method for HMAC or Ed25519 keys.
 
 | Failed check | Result |
 |---|---|
@@ -94,11 +94,15 @@ The text of the `BuildError` begins with `the OpenSSL FIPS module can't be used`
 
 Evaluations and metadata need no cryptography, so they still work when the module is lost.
 
-SHA-256 and Ed25519 key generation are requested with `provider=fips,fips=yes`. The `openssl` crate has no way to do that for HMAC. OpenSSL selects its provider by the default properties of the process, which is why authzen-rust checks those before each operation. Set them at startup and don't change them, because a change between a check and its operation isn't detected. For HMAC, the same is true of a provider loaded between them, so load none after startup. An OpenSSL engine that replaces SHA-256, HMAC, or Ed25519 isn't detected either, so don't load one.
+SHA-256 and Ed25519 key generation are requested with `provider=fips,fips=yes`. The `openssl` crate has no way to do that for HMAC. OpenSSL selects its provider by the default properties of the process, which is why authzen-rust checks those before each operation.
 
-Each check empties the OpenSSL error stack of its thread. Read the errors of your own OpenSSL calls before you call the server.
+Each check empties the OpenSSL error queue of its thread. Read the errors of your own OpenSSL calls before you call the server.
 
-The checks rely on the name `fips` of the provider. They can't tell whether the file is the validated module, or whether it's configured as its security policy requires.
+The checks don't detect:
+
+- **OpenSSL engines:** An engine that replaces SHA-256, HMAC, or Ed25519 is used instead of the module. Don't load one.
+- **Changes during an operation:** A change of the default properties between a check and its operation. For HMAC, the same is true of a provider loaded between them. Set the properties at startup, don't change them, and don't load another provider afterward.
+- **The module itself:** The checks rely on the name `fips` of the provider. They can't tell whether the file is the validated module, or whether it's configured as its security policy requires.
 
 ## Page tokens
 
@@ -108,7 +112,7 @@ The module refuses HMAC keys of less than 14 bytes. `page_token_key` takes exact
 
 Without `page_token_key`, the key is the private key of an Ed25519 key pair that the module generates, which is 32 random bytes. OpenSSL's `RAND_priv_bytes` isn't used, because `RAND_set_rand_method` or a `[random]` section in the OpenSSL configuration can replace its source.
 
-The server overwrites its key in memory when its last clone is dropped, in both builds. Other copies can stay in memory: those of your program, of OpenSSL, and those that Rust leaves when it moves a value.
+In both builds, the server overwrites its key in memory when its last clone is dropped. Other copies can stay in memory: those of your program and of OpenSSL, and those that Rust leaves when it moves a value.
 
 ## What runs outside the module
 

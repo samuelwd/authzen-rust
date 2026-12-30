@@ -1,4 +1,4 @@
-//! Our own cases on the Access Evaluation API (`AR-E`).
+//! This project's own cases for the Access Evaluation API (`AR-E`).
 
 use serde_json::{Value, json};
 
@@ -165,7 +165,8 @@ pub(super) fn cases() -> Vec<Case> {
             &["R87", "N13"],
             CORE,
             |ctx| {
-                // To be left out by the sender, and a value like others to the receiver.
+                // A sender should omit such a property. A receiver should treat the null
+                // like any other value.
                 let mut body = alice_reads();
                 body["subject"]["properties"] = json!({"nickname": null});
                 if let Some(reply) = ctx.post(ONE, &body) {

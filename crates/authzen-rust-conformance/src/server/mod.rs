@@ -1,5 +1,5 @@
-//! The server suite: the working group's certification scenario and our own
-//! cases, over HTTP, against any server that answers from the
+//! The server suite: the working group's certification scenario and this
+//! project's own cases. Tests any server over HTTP that answers from the
 //! [reference table](crate::table).
 
 mod batch;
@@ -19,20 +19,20 @@ use crate::{
 };
 use session::{ENDPOINTS, Endpoint, Identity, Reply, Session};
 
-/// The part of the interface that a case is about: the certification levels of
-/// the scenario's Section 3.
+/// The part of the API that a case tests. The areas are the certification
+/// levels in Section 3 of the scenario.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Area {
-    /// The Access Evaluation API, with identifiers alone, and what holds for
-    /// every API.
+    /// The Access Evaluation API with only identifiers, and the requirements
+    /// that apply to every API.
     BasicCore,
     /// The Access Evaluation API, with properties.
     BasicProperties,
-    /// The Access Evaluations API, with identifiers alone.
+    /// The Access Evaluations API, with only identifiers.
     BatchCore,
     /// The Access Evaluations API, with properties.
     BatchProperties,
-    /// The Search APIs, with identifiers alone.
+    /// The Search APIs, with only identifiers.
     SearchCore,
     /// The Search APIs, with properties.
     SearchProperties,
@@ -41,7 +41,7 @@ pub enum Area {
 }
 
 impl Area {
-    /// All of them.
+    /// All areas.
     pub const ALL: [Area; 7] = [
         Area::BasicCore,
         Area::BasicProperties,
@@ -53,43 +53,46 @@ impl Area {
     ];
 }
 
-/// What the server under test has been loaded with.
+/// The data that the server under test has loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fixture {
-    /// The working group's fixture alone (`data/certification.json`). Cases of
-    /// our own that need more are not run.
+    /// Only the working group's fixture (`data/certification.json`). The suite
+    /// skips its own cases that need more data.
     Certification,
-    /// The whole of `data/reference.json`.
+    /// All of `data/reference.json`.
     Reference,
 }
 
-/// How to reach the server under test, and what to ask of it.
+/// How to reach the server under test, and what to test.
 #[derive(Clone, Debug)]
 pub struct Settings {
-    /// Where it is: scheme, host, port and any path before `/access/v1/`.
+    /// The server's address: scheme, host, port, and any path before
+    /// `/access/v1/`.
     pub base_url: String,
-    /// The `policy_decision_point` its metadata should name, if that is not
-    /// `base_url`, as for a server tested without the proxy that stands
-    /// before it.
+    /// The `policy_decision_point` that the server's metadata should contain,
+    /// if it isn't `base_url`. For example, a server that is tested without its
+    /// reverse proxy has a different identifier.
     pub identifier: Option<String>,
-    /// The value of the `Authorization` header. When it is given, the server
-    /// must refuse a request without it.
+    /// The value of the `Authorization` header. If it is set, the server must
+    /// reject requests without the header or with a wrong value.
     pub authorization: Option<String>,
     /// Headers for every request, such as those a proxy would add.
     pub headers: Vec<(String, String)>,
-    /// What the server has been loaded with.
+    /// The data that the server has loaded.
     pub fixture: Fixture,
     /// The areas to test.
     pub areas: BTreeSet<Area>,
-    /// The longest that one answer may take.
+    /// The time limit for one response.
     pub timeout: Duration,
-    /// The authority that signed an https server's certificate, in PEM, in
-    /// place of the public ones.
+    /// The certificate of the authority that signed the server's HTTPS
+    /// certificate, in PEM format. The suite then trusts no other authority. If
+    /// it is `None`, the suite trusts the public authorities.
     pub ca_pem: Option<String>,
 }
 
 impl Settings {
-    /// The server at `base_url`, loaded with the reference table, in all areas.
+    /// Returns settings that test all areas of the server at `base_url`, which
+    /// has the reference table loaded.
     pub fn new(base_url: impl Into<String>) -> Settings {
         Settings {
             base_url: base_url.into(),
@@ -104,14 +107,14 @@ impl Settings {
     }
 }
 
-/// A case's name, where it comes from and what it covers.
+/// A case's name, source, and requirements.
 #[derive(Clone, Debug)]
 pub struct Description {
     /// The name.
     pub id: &'static str,
-    /// The section it rests on.
+    /// The section that the case is based on.
     pub section: &'static str,
-    /// What it asks for.
+    /// What the case tests.
     pub title: &'static str,
     /// The requirements in `requirements.md` that it tests.
     pub requirements: &'static [&'static str],
@@ -126,7 +129,7 @@ pub(crate) struct Case {
     run: Run,
 }
 
-/// Runs the suite against a server. The error says why it couldn't begin.
+/// Runs the suite against a server. Returns an error if the suite can't start.
 pub fn run(settings: &Settings) -> Result<Report, String> {
     let session = Session::open(settings)?;
     let rows = cases()
@@ -167,7 +170,7 @@ pub fn run(settings: &Settings) -> Result<Report, String> {
     })
 }
 
-/// Every case of the suite.
+/// Returns the descriptions of all cases in the suite.
 pub fn descriptions() -> Vec<Description> {
     cases().into_iter().map(|case| case.about).collect()
 }
@@ -208,14 +211,15 @@ fn case(
 }
 
 impl Case {
-    /// The case needs what the reference table has beside the fixture.
+    /// Marks a case that needs data from the reference table that the working
+    /// group's fixture lacks.
     fn on_reference(mut self) -> Case {
         self.fixture = Fixture::Reference;
         self
     }
 }
 
-/// What a case works with.
+/// The state that a case works with.
 pub(crate) struct Ctx<'a> {
     session: &'a Session,
     settings: &'a Settings,
@@ -225,7 +229,8 @@ pub(crate) struct Ctx<'a> {
 const JSON: (&str, &str) = ("content-type", "application/json");
 
 impl Ctx<'_> {
-    /// Whether the server offers this API; if not, the case is not run.
+    /// Returns whether the server offers this API. If it doesn't, marks the
+    /// case as skipped.
     fn offers(&mut self, endpoint: Endpoint) -> bool {
         let offered = self.session.address(endpoint).is_some();
         if !offered {
@@ -235,12 +240,13 @@ impl Ctx<'_> {
         offered
     }
 
-    /// Whether the server offers this API, for a case that goes on without it.
+    /// Returns whether the server offers this API, for a case that can continue
+    /// without it.
     fn has(&self, endpoint: Endpoint) -> bool {
         self.session.address(endpoint).is_some()
     }
 
-    /// The APIs that the server offers in the areas asked for.
+    /// Returns the APIs that the server offers in the requested areas.
     fn offered(&self) -> Vec<Endpoint> {
         ENDPOINTS
             .into_iter()
@@ -255,7 +261,9 @@ impl Ctx<'_> {
             .collect()
     }
 
-    /// Sends bytes, with a request identifier. No answer at all is a failure.
+    /// Sends these bytes with these headers, and with the headers and
+    /// credentials from the settings. If the server doesn't offer the API, the
+    /// case is skipped. If there is no response, the case fails.
     fn send(&mut self, endpoint: Endpoint, headers: &[(&str, &str)], body: &[u8]) -> Option<Reply> {
         if !self.offers(endpoint) {
             return None;
@@ -283,8 +291,9 @@ impl Ctx<'_> {
         self.text(endpoint, &body.to_string())
     }
 
-    /// The object of a successful answer: status 200, `application/json`
-    /// (Section 10.1) and a JSON object (Section 10.1.1).
+    /// Returns the JSON object of a successful response. Checks that the
+    /// response has status 200 and `application/json` (Section 10.1), and that
+    /// its body is a JSON object (Section 10.1.1).
     fn success(&mut self, reply: &Reply, asked: &str) -> Option<Value> {
         let asked = brief(asked);
         self.check.must(reply.status == 200, || {
@@ -310,13 +319,14 @@ impl Ctx<'_> {
         object
     }
 
-    /// Posts, and gives the object of the successful answer.
+    /// Sends a POST request, and returns the JSON object of the successful
+    /// response.
     fn ask(&mut self, endpoint: Endpoint, body: &Value) -> Option<Value> {
         let reply = self.post(endpoint, body)?;
         self.success(&reply, &body.to_string())
     }
 
-    /// Checks a Decision (Section 5.5) and gives its value.
+    /// Checks a Decision (Section 5.5), and returns its value.
     fn decision_of(&mut self, decision: &Value, whose: &str) -> Option<bool> {
         let value = decision.get("decision").and_then(Value::as_bool);
         self.check.must(value.is_some(), || {
@@ -336,7 +346,7 @@ impl Ctx<'_> {
         value
     }
 
-    /// One evaluation, whose decision must be `expected`.
+    /// Requests one evaluation, and checks that the decision is `expected`.
     fn decides(&mut self, endpoint: Endpoint, body: &Value, expected: bool) {
         self.decides_text(endpoint, &body.to_string(), expected);
     }
@@ -357,7 +367,9 @@ impl Ctx<'_> {
         }
     }
 
-    /// The decisions of a batch, each checked. `None` if it is no batch.
+    /// Requests a batch, and checks and returns its decisions. Returns `None`
+    /// if there is no successful response, or if the response has no
+    /// `evaluations` array or an item without a boolean decision.
     fn batch(&mut self, body: &Value) -> Option<Vec<bool>> {
         let answer = self.ask(Endpoint::Evaluations, body)?;
         self.batch_of(&answer)
@@ -380,7 +392,8 @@ impl Ctx<'_> {
         (decisions.len() == items.len()).then_some(decisions)
     }
 
-    /// A batch whose decisions must be exactly these, in this order.
+    /// Requests a batch, and checks that its decisions are exactly `expected`,
+    /// in this order.
     fn decides_all(&mut self, body: &Value, expected: &[bool]) {
         if let Some(got) = self.batch(body) {
             self.check.must(got == expected, || {
@@ -392,7 +405,8 @@ impl Ctx<'_> {
         }
     }
 
-    /// The request must be refused with 400 (Section 10.1.1).
+    /// Checks that the server rejects the request with status 400 (Section
+    /// 10.1.1).
     fn refuses(&mut self, endpoint: Endpoint, body: &Value) {
         self.refuses_text(endpoint, body.to_string().as_bytes(), Weight::Must);
     }
@@ -413,8 +427,8 @@ impl Ctx<'_> {
         }
     }
 
-    /// A search's results, each checked to be an entity of the type asked for
-    /// (Section 8.3), and the whole answer.
+    /// Runs a search. Checks that each result is an entity of the requested
+    /// type (Section 8.3), and returns the results and the whole response.
     fn search(&mut self, kind: Kind, body: &Value) -> Option<(Vec<Value>, Value)> {
         let answer = self.ask(Endpoint::Search(kind), body)?;
         let results = answer.get("results").and_then(Value::as_array).cloned();
@@ -456,8 +470,8 @@ impl Ctx<'_> {
         Some((results, answer))
     }
 
-    /// Checks a response's `page` (Section 8.2.2) and gives the next token,
-    /// empty if there is none.
+    /// Checks the `page` of a response (Section 8.2.2), and returns the next
+    /// token, or an empty string if there is none.
     fn page_of(&mut self, answer: &Value) -> String {
         let Some(page) = answer.get("page") else {
             return String::new();
@@ -487,8 +501,9 @@ impl Ctx<'_> {
         token.unwrap_or_default().to_owned()
     }
 
-    /// The names of all results. A server may return a part of them and a
-    /// token, whatever the request says about pages (Section 8.2).
+    /// Follows the page tokens, and returns the names of all results. A server
+    /// may return some of the results and a token, whatever the request says
+    /// about pages (Section 8.2).
     fn search_all(&mut self, kind: Kind, body: &Value) -> Option<Vec<String>> {
         let mut found = Vec::new();
         let mut asked = body.clone();
@@ -506,7 +521,7 @@ impl Ctx<'_> {
         None
     }
 
-    /// A search whose results must hold at least `expected`.
+    /// Checks that the results of a search include all of `expected`.
     fn finds(&mut self, kind: Kind, body: &Value, expected: &[&str]) {
         if let Some(names) = self.search_all(kind, body) {
             for one in expected {
@@ -517,8 +532,8 @@ impl Ctx<'_> {
         }
     }
 
-    /// A search whose results must be exactly `expected`. Section 8.3 gives
-    /// them no order, and lets one come twice.
+    /// Checks that the results of a search are exactly `expected`. Section 8.3
+    /// defines no order, and allows a result to be returned twice.
     fn finds_exactly(&mut self, kind: Kind, body: &Value, expected: &[&str]) {
         if let Some(names) = self.search_all(kind, body) {
             let found: BTreeSet<&str> = names.iter().map(String::as_str).collect();
@@ -533,10 +548,11 @@ impl Ctx<'_> {
     }
 }
 
-/// More pages than any search here can have.
+/// The page limit of a search. It stops the suite if a server never returns a
+/// last page.
 const PAGES: usize = 60;
 
-/// The `id` or `name` of each entity.
+/// Returns the `id` or `name` of each entity.
 fn names(entities: &[Value]) -> Vec<String> {
     entities
         .iter()
@@ -570,12 +586,12 @@ fn evaluation(subject: Value, action: Value, resource: Value) -> Value {
     json!({"subject": subject, "action": action, "resource": resource})
 }
 
-/// The request permitted by decision rule 1.
+/// Returns a request that decision rule 1 permits.
 fn alice_reads() -> Value {
     evaluation(user("alice"), action("read"), record("record-1"))
 }
 
-/// The request denied by decision rule 4.
+/// Returns a request that decision rule 4 denies.
 fn bob_writes() -> Value {
     evaluation(user("bob"), action("write"), record("record-1"))
 }
@@ -592,7 +608,7 @@ fn without(mut body: Value, member: &str) -> Value {
     body
 }
 
-/// A request that the endpoint must accept.
+/// Returns a request that the endpoint must accept.
 fn good(endpoint: Endpoint) -> Value {
     match endpoint {
         Endpoint::Evaluation => alice_reads(),
@@ -609,7 +625,7 @@ fn good(endpoint: Endpoint) -> Value {
     }
 }
 
-/// A request that the endpoint must refuse: no subject.
+/// Returns a request that the endpoint must reject, because it has no subject.
 fn bad(endpoint: Endpoint) -> Value {
     without(good(endpoint), "subject")
 }

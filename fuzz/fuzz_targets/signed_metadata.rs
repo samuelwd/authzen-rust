@@ -1,5 +1,6 @@
-//! What a client takes from metadata with a `signed_metadata`: only what the
-//! issuer signed, and nothing that isn't signed with its key.
+//! Fuzzes how a client reads metadata with `signed_metadata`. It must use only
+//! the values that the issuer signed, and must reject everything that isn't
+//! signed with the issuer's key.
 
 #![no_main]
 
@@ -28,11 +29,11 @@ static KEYS: LazyLock<(EncodingKey, SignedMetadataKeys)> = LazyLock::new(|| {
 fuzz_target!(|input: &[u8]| {
     let (key, trusted) = &*KEYS;
     let pdp = PdpIdentifier::new(PDP, Scheme::HttpsOnly).unwrap();
-    // Without the key, no document is accepted.
+    // The raw input isn't signed with the key, so the client must reject it.
     assert!(fuzz_metadata(input, &pdp, trusted.clone()).is_err());
 
-    // The input as the claims, or as the header and the claims with a line
-    // break between them, signed with the key.
+    // Use the input as the claims, or as the header and the claims if it has a
+    // line break between them. Then sign the message with the key.
     let mut parts = input.splitn(2, |byte| *byte == b'\n');
     let first = parts.next().unwrap_or_default();
     let (header, claims) = match parts.next() {

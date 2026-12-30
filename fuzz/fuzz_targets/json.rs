@@ -1,5 +1,7 @@
-//! `json::parse` against `serde_json`: what the strict parser accepts, the
-//! other one accepts too, with the same value.
+//! Compares `json::parse` with `serde_json`. `serde_json` must also accept
+//! everything that the strict parser accepts, except for the deepest nesting
+//! level, and must return the same value, except for small differences in
+//! rounding.
 
 #![no_main]
 
@@ -13,8 +15,8 @@ fn same(a: &Value, b: &Value) -> bool {
             let (Some(a), Some(b)) = (a.as_f64(), b.as_f64()) else {
                 return false;
             };
-            // `serde_json` rounds a little less exactly without its feature
-            // `float_roundtrip`.
+            // Without its feature `float_roundtrip`, `serde_json` rounds some
+            // numbers slightly less exactly.
             a == b || ((a - b) / a).abs() < 1e-14
         }
         (Value::Array(a), Value::Array(b)) => {
@@ -39,7 +41,7 @@ fuzz_target!(|document: &[u8]| {
                 &ours
             ));
         }
-        // One level less than ours.
+        // `serde_json` allows one nesting level less than `json::parse`.
         (Ok(_), Err(e)) => assert!(e.to_string().contains("recursion limit"), "{e}"),
         (Err(e), Ok(_)) => {
             assert!(
