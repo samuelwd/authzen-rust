@@ -2,6 +2,19 @@
 
 This project uses [Semantic Versioning](https://semver.org). Before version 1.0, a minor version can break the API.
 
+## 0.3.0
+
+### Added
+
+- FIPS mode with AWS-LC, a FIPS 140-3 validated module, for the server, the client, and `signed_metadata`, on Linux ([FIPS mode](docs/fips.md#aws-lc)):
+  - `fips-aws-lc`, a Cargo feature that applies to `client` and `signed-metadata`
+  - `server-fips-aws-lc`, a Cargo feature that replaces `server`. Page tokens stay the same.
+
+### Changed
+
+- The client takes the random numbers of request IDs from AWS-LC, which it already used for TLS, instead of the operating system.
+- `client` needs `aws-lc-rs` 1.20 or later.
+
 ## 0.2.0
 
 ### Added

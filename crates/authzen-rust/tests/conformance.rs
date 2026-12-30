@@ -3,7 +3,11 @@
 //! `Cargo.toml` leaves this file out of the package. The other tests don't need
 //! the suite.
 
-#![cfg(any(all(feature = "client", feature = "server"), feature = "server-fips"))]
+#![cfg(any(
+    all(feature = "client", feature = "server"),
+    feature = "server-fips",
+    feature = "server-fips-aws-lc"
+))]
 
 #[cfg(feature = "client")]
 #[path = "conformance/clients.rs"]

@@ -29,6 +29,7 @@ mod error;
 mod pages;
 #[cfg(feature = "signed-metadata")]
 mod signed;
+mod tls;
 
 pub mod blocking;
 
@@ -378,10 +379,9 @@ fn failed(error: reqwest::Error) -> Error {
 
 /// Returns 128 random bits, of which 6 are replaced, as a version 4 UUID.
 fn random_id() -> Result<HeaderValue, Error> {
-    let failed =
-        |e: getrandom::Error| Error::new(ErrorKind::Request(format!("no random request ID: {e}")));
     let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes).map_err(failed)?;
+    aws_lc_rs::rand::fill(&mut bytes)
+        .map_err(|e| Error::new(ErrorKind::Request(format!("no random request ID: {e}"))))?;
     bytes[6] = bytes[6] & 0x0F | 0x40;
     bytes[8] = bytes[8] & 0x3F | 0x80;
     let hex = |range: std::ops::Range<usize>| {

@@ -36,6 +36,9 @@ use crate::read::{self, Path};
 /// - it has no `signed_metadata` of its own (`null` is the same as none), and no
 ///   `crit` header
 ///
+/// With the feature `fips-aws-lc`, only RSA keys that the FIPS module approves are
+/// used: those of 2,048 bits or more, with an even number of bits.
+///
 /// A JWT with a MAC is rejected, because anyone who can verify the MAC can also
 /// create one.
 ///
@@ -67,13 +70,15 @@ impl fmt::Debug for SignedMetadataKeys {
 
 impl SignedMetadataKeys {
     /// Reads the keys from a JWK Set ([RFC 7517]). Skips encryption keys, and
-    /// keys that match none of the supported algorithms.
+    /// keys that match none of the supported algorithms. With the feature
+    /// `fips-aws-lc`, skips RSA keys that the FIPS module doesn't approve.
     ///
     /// The first call installs AWS-LC as the `CryptoProvider` of `jsonwebtoken`
     /// for the whole process, unless a provider is already installed. If your
     /// program uses `jsonwebtoken` 12 with a different provider, install yours
     /// before this call, because `jsonwebtoken` returns an error if a second
-    /// provider is installed.
+    /// provider is installed. With the feature `fips-aws-lc`, this function returns
+    /// an error if a different provider is installed.
     ///
     /// [RFC 7517]: https://www.rfc-editor.org/rfc/rfc7517
     pub fn from_jwks(issuer: impl Into<String>, jwks: &[u8]) -> Result<SignedMetadataKeys, Error> {
@@ -84,6 +89,8 @@ impl SignedMetadataKeys {
         if CryptoProvider::try_get_default().is_none() {
             let _ = CryptoProvider::install_default(&aws_lc::DEFAULT_PROVIDER);
         }
+        #[cfg(feature = "fips-aws-lc")]
+        module_is_used()?;
         let jwks = json::parse(jwks, json::DEFAULT_MAX_DEPTH, json::DEFAULT_MAX_VALUES)
             .map_err(|e| failed(e.to_string()))?;
         let jwks: JwkSet =
@@ -189,6 +196,22 @@ impl SignedMetadataKeys {
     }
 }
 
+/// Checks that `jsonwebtoken` verifies signatures with the FIPS module: that AWS-LC
+/// is in FIPS mode, and that the provider of the process is that of AWS-LC. A
+/// program can install a provider only once, so the result stays true.
+#[cfg(feature = "fips-aws-lc")]
+fn module_is_used() -> Result<(), Error> {
+    crate::aws_lc::ready().map_err(Error::configuration)?;
+    let installed = CryptoProvider::try_get_default();
+    if installed.is_some_and(|installed| std::ptr::eq(installed, &aws_lc::DEFAULT_PROVIDER)) {
+        Ok(())
+    } else {
+        Err(Error::configuration(
+            "`jsonwebtoken` has another `CryptoProvider` than that of the AWS-LC FIPS module",
+        ))
+    }
+}
+
 /// Returns the algorithms that a key may verify with: those that match its type
 /// and curve, or of these only the one that the key names. Returns an empty
 /// list if the key isn't for signatures.
@@ -208,6 +231,15 @@ fn algorithms(jwk: &Jwk) -> Vec<Algorithm> {
         return Vec::new();
     }
     let mut algorithms = match &jwk.algorithm {
+        // The module also verifies with other RSA keys, but doesn't approve them.
+        #[cfg(feature = "fips-aws-lc")]
+        AlgorithmParameters::RSA(key)
+            if !URL_SAFE_NO_PAD
+                .decode(&key.n)
+                .is_ok_and(|n| crate::aws_lc::approves_rsa(&n)) =>
+        {
+            Vec::new()
+        }
         AlgorithmParameters::RSA(_) => vec![RS256, RS384, RS512, PS256, PS384, PS512],
         AlgorithmParameters::EllipticCurve(key) => match key.curve {
             EllipticCurve::P256 => vec![ES256],

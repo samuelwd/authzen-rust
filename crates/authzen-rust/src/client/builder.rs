@@ -17,6 +17,7 @@ use http::{HeaderMap, HeaderName, HeaderValue};
 #[cfg(feature = "signed-metadata")]
 use serde_json::Value;
 
+use super::tls::Tls;
 use super::{Client, Error, ErrorKind, Inner, X_REQUEST_ID};
 use crate::metadata::origin;
 use crate::read::{self, Path};
@@ -339,6 +340,8 @@ impl ClientBuilder {
     }
 
     fn prepare(self) -> Result<(Inner, SignedMetadata), Error> {
+        #[cfg(feature = "fips-aws-lc")]
+        crate::aws_lc::ready().map_err(Error::configuration)?;
         let identifier = PdpIdentifier::new(self.identifier, self.scheme)?;
         let mut origins = vec![origin(identifier.as_str())];
         for url in self.endpoint_origins {
@@ -384,21 +387,11 @@ impl ClientBuilder {
             );
         }
 
-        let tls =
-            |why: &'static str| move |e: reqwest::Error| Error::configuration(why).with_source(e);
-        let mut roots = Vec::new();
-        for pem in &self.root_certificates {
-            let found = reqwest::Certificate::from_pem_bundle(pem)
-                .map_err(tls("a root certificate isn't valid"))?;
-            if found.is_empty() {
-                return Err(Error::configuration("the PEM has no root certificate"));
-            }
-            roots.extend(found);
-        }
-        let identity = self.client_certificate.map(|pem| {
-            reqwest::Identity::from_pem(&pem).map_err(tls("the client certificate isn't valid"))
-        });
-        let identity = identity.transpose()?;
+        let tls = Tls::new(
+            &self.root_certificates,
+            self.system_roots,
+            self.client_certificate.as_deref(),
+        )?;
         let connect = |proxy: bool| {
             let mut http = reqwest::Client::builder()
                 .user_agent(concat!("authzen-rust/", env!("CARGO_PKG_VERSION")))
@@ -412,8 +405,6 @@ impl ClientBuilder {
                 .no_brotli()
                 .no_zstd()
                 .no_deflate()
-                // Another crate can also change the default TLS backend.
-                .tls_backend_rustls()
                 .connect_timeout(self.connect_timeout);
             if !proxy {
                 http = http.no_proxy();
@@ -426,15 +417,9 @@ impl ClientBuilder {
                 let loopback = loopback.map(|ip| SocketAddr::new(ip, 0));
                 http = http.resolve_to_addrs("localhost", &loopback);
             }
-            http = if self.system_roots {
-                http.tls_certs_merge(roots.clone())
-            } else {
-                http.tls_certs_only(roots.clone())
-            };
-            if let Some(identity) = &identity {
-                http = http.identity(identity.clone());
-            }
-            http.build().map_err(tls("the TLS settings can't be used"))
+            tls.apply(http)
+                .build()
+                .map_err(|e| Error::configuration("the TLS settings can't be used").with_source(e))
         };
         let http = connect(self.system_proxy)?;
         let without_tls = if self.system_proxy && self.scheme == Scheme::HttpOnLoopback {

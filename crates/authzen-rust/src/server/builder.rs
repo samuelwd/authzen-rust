@@ -172,7 +172,8 @@ impl<P: Pdp> PdpServiceBuilder<P> {
     /// Checks the settings and builds the service.
     ///
     /// With the feature `server-fips`, `build` first returns an error if the
-    /// default properties of OpenSSL don't select the FIPS module.
+    /// default properties of OpenSSL don't select the FIPS module. With
+    /// `server-fips-aws-lc`, it first returns an error if AWS-LC isn't in FIPS mode.
     pub fn build(self) -> Result<PdpService<P>, BuildError> {
         primitives::ready().map_err(|e| BuildError(e.to_string()))?;
         let fail = |why: &str| Err(BuildError(why.to_string()));

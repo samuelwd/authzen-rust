@@ -2,7 +2,8 @@
 # Runs every check: the library with each set of features, the conformance suite,
 # the documentation, and the fuzz targets:
 #   scripts/check.sh [FIPS module folder]
-# Without the folder, the tests of the FIPS build don't run.
+# Without the folder, the tests of the FIPS build with OpenSSL don't run. Those with AWS-LC need
+# AWS_LC_FIPS_SYS_SYSTEM_DIR (scripts/check-fips.sh).
 set -eu
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
@@ -26,8 +27,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --features "$all" --no
 # cargo-fuzz sets `cfg(fuzzing)`, and the library exports a function for one of the
 # targets only with that setting.
 RUSTFLAGS="--cfg fuzzing" cargo clippy --quiet --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
-if [ -n "${1:-}" ]; then
+if [ -n "${1:-}" ] && [ -n "${AWS_LC_FIPS_SYS_SYSTEM_DIR:-}" ]; then
   echo "Every check passed."
 else
-  echo "Every check passed, except for the tests of the FIPS build, which were skipped: they need a module folder."
+  echo "Every check passed, except for those that scripts/check-fips.sh skipped: they need a FIPS module."
 fi

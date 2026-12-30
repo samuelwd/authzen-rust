@@ -1,18 +1,24 @@
 //! The cryptography of the server: SHA-256, HMAC-SHA256, and random keys. Only
 //! this module calls cryptographic libraries. `fips.rs` uses the OpenSSL FIPS
-//! module, and `rustcrypto.rs` uses the `RustCrypto` crates.
+//! module, `aws_lc.rs` the FIPS module of AWS-LC, and `rustcrypto.rs` the
+//! `RustCrypto` crates.
 //!
-//! `Digest::update` and `Mac::update` don't return errors. If one fails, the next
-//! call of `finish` or `verify` returns its error.
+//! `Digest::update` and `Mac::update` don't return errors. If one fails in `fips.rs`,
+//! the next call of `finish` or `verify` returns its error. In `aws_lc.rs`, a failure
+//! is a panic.
 
+#[cfg(feature = "fips-aws-lc")]
+mod aws_lc;
 #[cfg(feature = "fips")]
 mod fips;
-#[cfg(not(feature = "fips"))]
+#[cfg(not(any(feature = "fips", feature = "fips-aws-lc")))]
 mod rustcrypto;
 
+#[cfg(feature = "fips-aws-lc")]
+pub(super) use aws_lc::{Digest, Mac, random_key, ready};
 #[cfg(feature = "fips")]
 pub(super) use fips::{Digest, Mac, random_key, ready};
-#[cfg(not(feature = "fips"))]
+#[cfg(not(any(feature = "fips", feature = "fips-aws-lc")))]
 pub(super) use rustcrypto::{Digest, Mac, random_key, ready};
 
 /// Why a digest, MAC, or random key couldn't be created. The text is for the
@@ -117,7 +123,7 @@ mod tests {
 
     /// Compares this module with direct calls of the `RustCrypto` crates, for
     /// messages passed whole and in parts of different sizes. With `server-fips`,
-    /// this compares OpenSSL with `RustCrypto`.
+    /// this compares OpenSSL with `RustCrypto`, and with `server-fips-aws-lc`, AWS-LC.
     #[test]
     fn both_implementations_agree_however_a_message_is_divided() {
         let message: Vec<u8> = (0..5000_u32).map(|i| (i * i % 251) as u8).collect();
@@ -158,5 +164,24 @@ mod tests {
         let keys: std::collections::HashSet<_> = (0..100).map(|_| *random_key().unwrap()).collect();
         assert_eq!(keys.len(), 100);
         assert!(!keys.contains(&[0; 32]));
+    }
+
+    /// A search calls these functions, and answers with status 500 if they fail.
+    #[cfg(feature = "fips-aws-lc")]
+    #[test]
+    fn without_the_module_every_operation_is_an_error() {
+        crate::aws_lc::LOST.set(true);
+        let failures = [
+            ready().err(),
+            Digest::new().err(),
+            Mac::new(&[7; 32]).err(),
+            random_key().err(),
+        ];
+        crate::aws_lc::LOST.set(false);
+        for failure in failures {
+            let text = failure.expect("an error").to_string();
+            assert_eq!(text, "the AWS-LC FIPS module can't be used: lost");
+        }
+        assert_eq!(ready(), Ok(()));
     }
 }

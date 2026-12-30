@@ -2,7 +2,11 @@
 //! This is a separate test program, because it measures the memory of the
 //! process.
 
-#![cfg(any(feature = "server", feature = "server-fips"))]
+#![cfg(any(
+    feature = "server",
+    feature = "server-fips",
+    feature = "server-fips-aws-lc"
+))]
 
 use std::time::{Duration, Instant};
 

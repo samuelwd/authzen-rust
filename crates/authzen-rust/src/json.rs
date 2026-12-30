@@ -74,7 +74,12 @@ pub fn parse(document: &[u8], max_depth: usize, max_values: usize) -> Result<Val
 
 /// Returns whether a `Content-Type` is `application/json`. JSON has no `charset` parameter, so a
 /// `charset` is accepted only if it is UTF-8. Other parameters are ignored.
-#[cfg(any(feature = "server", feature = "server-fips", feature = "client"))]
+#[cfg(any(
+    feature = "server",
+    feature = "server-fips",
+    feature = "server-fips-aws-lc",
+    feature = "client"
+))]
 pub(crate) fn is_json(content_type: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(content_type) else {
         return false;

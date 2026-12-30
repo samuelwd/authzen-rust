@@ -400,3 +400,84 @@ fn a_key_set_needs_a_key_for_signatures() {
     }
     assert!(read("", json!({ "keys": [jwk(&key, "k1")] })).is_err());
 }
+
+/// Reads the modulus from the DER of an RSA public key with the exponent 65,537:
+/// the headers of the sequence and of the modulus, the modulus, and the exponent.
+fn modulus(key: &KeyPair) -> &[u8] {
+    let der = key.der_bytes();
+    let modulus = &der[8..der.len() - 5];
+    // DER puts a zero before a number whose first bit is 1. A JWK doesn't.
+    modulus.strip_prefix(&[0]).unwrap_or(modulus)
+}
+
+/// With `fips-aws-lc`, a key that the FIPS module doesn't approve is skipped.
+#[tokio::test]
+async fn only_approved_rsa_keys_verify_in_fips_mode() {
+    let fips = cfg!(feature = "fips-aws-lc");
+    let rsa = |n: &[u8]| json!({ "kty": "RSA", "n": URL_SAFE_NO_PAD.encode(n), "e": "AQAB" });
+    let read = |jwks: &[Value]| {
+        SignedMetadataKeys::from_jwks(ISSUER, json!({ "keys": jwks }).to_string().as_bytes())
+    };
+    let odd = KeyPair::from_pem(crate::tls::ODD_RSA_KEY).unwrap();
+    for (key, approved) in [
+        (
+            KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap(),
+            true,
+        ),
+        (odd, false),
+    ] {
+        assert_eq!(read(&[rsa(modulus(&key))]).is_ok(), approved || !fips);
+        for algorithm in [
+            Algorithm::RS256,
+            Algorithm::RS384,
+            Algorithm::RS512,
+            Algorithm::PS256,
+            Algorithm::PS384,
+            Algorithm::PS512,
+        ] {
+            // With the key `k1`, the set still has a key if the RSA key is skipped.
+            let trusted = read(&[jwk(&signer(), "k1"), rsa(modulus(&key))]).unwrap();
+            let pem = key.serialize_pem();
+            let sign = move |claims| {
+                let key = EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap();
+                Some(jsonwebtoken::encode(&Header::new(algorithm), &claims, &key).unwrap())
+            };
+            let result = discover(sign, trusted).await;
+            assert_eq!(
+                result.is_ok(),
+                approved || !fips,
+                "{algorithm:?}: {result:?}"
+            );
+        }
+    }
+    // The normal build reads a key of 1,024 bits, but verifies nothing with it.
+    assert_eq!(read(&[rsa(&[0xFF; 128])]).is_ok(), !fips);
+}
+
+/// A program can install another provider in `jsonwebtoken`, which could verify
+/// outside the FIPS module. The test runs again in a new process, because the
+/// provider applies to the whole process.
+#[test]
+fn another_provider_is_refused_in_fips_mode() {
+    use jsonwebtoken::crypto::aws_lc;
+    const ROLE: &str = "AUTHZEN_RUST_TEST_PROVIDER";
+    if std::env::var_os(ROLE).is_none() {
+        let test = "signed_metadata::another_provider_is_refused_in_fips_mode";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env(ROLE, "another")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}"
+        );
+        return;
+    }
+    let another = Box::leak(Box::new(aws_lc::DEFAULT_PROVIDER.clone()));
+    another.install_default().unwrap();
+    let jwks = json!({ "keys": [jwk(&signer(), "k1")] }).to_string();
+    let read = SignedMetadataKeys::from_jwks(ISSUER, jwks.as_bytes());
+    assert_eq!(read.is_ok(), !cfg!(feature = "fips-aws-lc"), "{read:?}");
+}
