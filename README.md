@@ -51,7 +51,7 @@ The server calls your policy engine through the `Pdp` trait. The client works wi
 - Limits the size, number of values, nesting, and time of requests, the time to send a response, the evaluations in a batch, and concurrent requests ([limits](https://github.com/samuelwd/authzen-rust/blob/main/docs/reference.md#server-limits))
 - Returns 500, or a denial in a batch, if a `Pdp` panics or misses its deadline
 - Protects page tokens with HMAC-SHA256, and binds them to the caller and the request
-- Uses a FIPS 140-3 validated module, the OpenSSL FIPS Provider, for all cryptography of the server in a build with the [`server-fips` feature](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md)
+- Can use a FIPS 140-3 validated module for its cryptography. See [FIPS mode](#fips-mode).
 - The client returns an `Err` for a redirect, a status other than 200, a wrong media type, a non-boolean `decision`, or a batch response of the wrong length
 - The client requires `https`, except for loopback addresses if you allow it
 - Contains no `unsafe` code
@@ -86,6 +86,16 @@ Time that authzen-rust adds to your policy engine, for one call in one thread wi
 This includes the JSON parser, a tokio task with a deadline for each evaluation, and a policy that is a Rust function (0.07 µs).
 
 [Benchmarks](https://github.com/samuelwd/authzen-rust/blob/main/docs/speed.md) has the method, latencies, CPU time, and memory, and the figures of Cerbos, Keycloak, OpenFGA, and Topaz, which had policies of their own.
+
+## FIPS mode
+
+If you need FIPS 140-3 validated cryptography, build the server with the `server-fips` feature instead of `server`. Its page tokens then use the OpenSSL FIPS Provider, a validated module, and authzen-rust includes no other cryptography. The API is the same.
+
+You install and configure OpenSSL and its FIPS module yourself. Only that module is validated, not authzen-rust or your program.
+
+The client and signed metadata aren't available in FIPS mode yet.
+
+See [FIPS mode](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md) for the setup and all limits.
 
 ## Limitations
 
