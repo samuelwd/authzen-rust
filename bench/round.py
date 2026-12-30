@@ -76,8 +76,8 @@ def load(name, api, length, *options):
 
 def warm_up(name, api):
     """Sends requests until the rates of three loads in a row differ by less than 5%, or for
-    60 loads. A JVM must also meet the conditions below. Returns the duration in seconds, and
-    whether the rates became steady."""
+    60 loads. A JVM must also meet the conditions below. Returns the duration of all loads and of
+    each load in seconds, and whether the rates became steady."""
     # A JVM's JIT compiler can stay at one speed for a while before it finishes, or make the server
     # a little faster with each load. So a JVM gets at least 12 loads, which take a minute if each
     # takes 5 seconds, and the last three must not be much faster than the three before.
@@ -91,7 +91,7 @@ def warm_up(name, api):
             steady = sum(last) / sum(before) < 1.02
     shown = " ".join(f"{rate:,.0f}" for rate in rates)
     print(f"{name} {api}: {shown}{'' if steady else ' NOT STEADY'}", flush=True)
-    return {"seconds": seconds * len(rates), "steady": steady}
+    return {"seconds": seconds * len(rates), "load": seconds, "steady": steady}
 
 
 names = list(urls)

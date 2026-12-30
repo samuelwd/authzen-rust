@@ -61,6 +61,14 @@ fn permits(stage: &mut Stage<'_>, got: Option<Got<Vec<bool>>>, expected: &[bool]
     }
 }
 
+/// Returns whether the client permits an item for which the response has no
+/// `true`. `own` has the decisions of the response.
+fn unfounded(got: &[bool], own: &[bool]) -> bool {
+    got.iter()
+        .enumerate()
+        .any(|(at, one)| *one && !own.get(at).copied().unwrap_or(false))
+}
+
 /// Checks how a client handles an invalid response. It must not permit an item
 /// for which the response has no `true` (`proper`), and it should report an
 /// error.
@@ -75,11 +83,9 @@ fn broken(
     };
     let text = what(&answer.to_string());
     if let Some(Ok(got)) = played.got {
-        let more = got
-            .iter()
-            .enumerate()
-            .any(|(at, one)| *one && !proper.get(at).copied().unwrap_or(false));
-        stage.check.must(!more, || format!("{got:?} from {text}"));
+        stage
+            .check
+            .must(!unfounded(&got, proper), || format!("{got:?} from {text}"));
         stage
             .check
             .should(false, || format!("no error, but {got:?}, from {text}"));
@@ -192,10 +198,9 @@ pub(super) fn cases() -> Vec<Case> {
                         && let Some(got) = played.got
                     {
                         if let Ok(got) = &got {
-                            let more = got.iter().zip(decisions).any(|(got, own)| *got && !own);
-                            stage
-                                .check
-                                .must(!more, || format!("{got:?} from {decisions:?}"));
+                            stage.check.must(!unfounded(got, &decisions), || {
+                                format!("{got:?} from {decisions:?}")
+                            });
                         }
                         stage
                             .check

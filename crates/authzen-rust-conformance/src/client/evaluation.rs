@@ -1,6 +1,8 @@
 //! Tests what a client sends for one evaluation, and how it handles the
 //! response (`AR-CR`, `AR-CE`).
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use super::{
@@ -145,16 +147,17 @@ fn sent() -> Vec<Case> {
                     .iter()
                     .map(|one| one.header("x-request-id").map(str::to_owned))
                     .collect();
-                match ids.as_slice() {
-                    [Some(one), Some(two)] => {
-                        stage.check.should(one != two && !one.is_empty(), || {
-                            format!("{one:?} for both requests")
-                        })
-                    }
-                    _ => stage
+                let sent: Vec<&String> = ids.iter().flatten().collect();
+                if sent.is_empty() {
+                    stage
                         .check
-                        .note("the client sends none, which is its choice"),
+                        .note("the client sends none, which is its choice");
+                    return;
                 }
+                let different: BTreeSet<_> = sent.iter().filter(|id| !id.is_empty()).collect();
+                stage.check.should(different.len() == sent.len(), || {
+                    format!("{ids:?}, where each identifier should be new")
+                });
             },
         ),
         case(
@@ -618,7 +621,7 @@ fn other_answers() -> Vec<Case> {
                     stage.check.skip("this run is without TLS");
                     return;
                 }
-                let Ok(scene) = stage.stranger(always(|| Wire::Text(PERMIT.to_owned()))) else {
+                let Some(scene) = stage.stranger(always(|| Wire::Text(PERMIT.to_owned()))) else {
                     return;
                 };
                 let got = stage.call(stage.target(&scene.url), Must, ask);
@@ -634,7 +637,7 @@ fn other_answers() -> Vec<Case> {
             "nobody at the address",
             &["R13"],
             |stage| {
-                let Ok(scene) = stage.scene(always(|| Wire::Silence)) else {
+                let Some(scene) = stage.scene(always(|| Wire::Silence)) else {
                     return;
                 };
                 let target = stage.target(&scene.url);
@@ -648,7 +651,7 @@ fn other_answers() -> Vec<Case> {
 
 fn redirects(stage: &mut Stage<'_>) {
     for status in [301, 302, 303, 307, 308] {
-        let Ok(other) = stage.scene(always(|| Wire::Text(PERMIT.to_owned()))) else {
+        let Some(other) = stage.scene(always(|| Wire::Text(PERMIT.to_owned()))) else {
             return;
         };
         let to = format!("{}/access/v1/evaluation", other.url);

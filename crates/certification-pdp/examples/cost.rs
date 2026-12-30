@@ -103,7 +103,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let seconds: f64 = args.next().map_or(Ok(1.0), |arg| arg.parse())?;
     let rounds: usize = args.next().map_or(Ok(5), |arg| arg.parse())?;
-    let length = Duration::from_secs_f64(seconds);
+    if rounds == 0 {
+        return Err("at least one round is needed".into());
+    }
+    let length = Duration::try_from_secs_f64(seconds)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?;

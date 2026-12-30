@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use authzen_rust_conformance::{
     report::{Origin, Report, Row, Verdict},
-    server::{self, Fixture, Settings},
+    server::{self, Area, Fixture, Settings},
     table::Table,
     tls::Authority,
 };
@@ -135,6 +135,56 @@ fn no_server_is_no_pass() {
     assert!(server::run(&Settings::new("pdp.example.com")).is_err());
 }
 
+/// Checks that a server whose metadata has no search endpoint doesn't pass the
+/// cases about searches: the suite can't run them.
+#[test]
+fn cases_about_searches_are_skipped_without_searches() {
+    let mut pdp = Pdp::new(Some(Fault::NoSearchEndpoints));
+    pdp.authorization = Some("Bearer right".to_owned());
+    let report = run(pdp);
+    let skipped = ids(&report, Verdict::Skip);
+    for row in &report.rows {
+        let search = ["AR-S", "AR-P", "c-4-"]
+            .iter()
+            .any(|start| row.id.starts_with(start));
+        assert_eq!(
+            search || row.id == "AR-M02",
+            skipped.contains(row.id),
+            "{}",
+            row.id
+        );
+    }
+}
+
+/// Checks that AR-M04 tests the endpoints in a run with only the area
+/// `Discovery`.
+#[test]
+fn the_version_is_tested_with_the_metadata_alone() {
+    let pdp = Pdp::new(Some(Fault::NoVersion));
+    let mut settings = Settings::new(String::new());
+    settings.identifier.clone_from(&pdp.identifier);
+    settings.areas = BTreeSet::from([Area::Discovery]);
+    let listener = pdp.start(None);
+    settings.base_url = listener.url();
+    let report = server::run(&settings).unwrap();
+    assert!(ids(&report, Verdict::Warn).contains("AR-M04"), "{report}");
+}
+
+/// Checks that the note of AR-E06 calls a response a deny only if it is one.
+#[test]
+fn a_failed_evaluation_is_called_a_deny_only_if_it_is_one() {
+    let mut pdp = Pdp::new(Some(Fault::FailurePermits));
+    pdp.authorization = Some("Bearer right".to_owned());
+    let report = run(pdp);
+    let row = report.rows.iter().find(|row| row.id == "AR-E06").unwrap();
+    let texts: Vec<_> = row
+        .findings
+        .iter()
+        .map(|finding| finding.text.as_str())
+        .collect();
+    assert_eq!(texts, ["a permit"]);
+}
+
 /// Each fault, a case that must find it, and the result of that case: a failure
 /// if the specification requires the behavior, or a warning if it recommends
 /// it.
@@ -210,6 +260,37 @@ const FAULTS: &[(Fault, &str, Verdict)] = {
         (NullIsTwo, "AR-B04", Fail),
         (LosesBetweenPages, "AR-S02", Fail),
         (DropsStrangers, "AR-A05", Fail),
+        (CreatedStatus, "AR-T07", Fail),
+        (CreatedStatus, "AR-T10", Fail),
+        (CreatedStatus, "AR-P13", Fail),
+        (AlwaysDenies, "AR-T01", Fail),
+        (AlwaysDenies, "AR-T11", Fail),
+        (AlwaysDenies, "c-3-2-1", Fail),
+        (AlwaysDenies, "c-5-2", Fail),
+        (NoResultsMember, "c-5-2", Fail),
+        (NoResultsMember, "AR-M03", Fail),
+        (NameHidesEntity, "AR-J02", Fail),
+        (EmptyTypeIsRecord, "AR-F13", Fail),
+        (EmptyIdIsRecord2, "AR-F13", Fail),
+        (LargeIsDeny, "AR-J14", Fail),
+        (LargeIsDeny, "AR-J15", Fail),
+        (CutsLongBatch, "AR-B11", Fail),
+        (OwnContextIsDeny, "c-3-2-6", Fail),
+        (UnknownFindsNothing, "c-5-5", Fail),
+        (StrangerFindsAll, "AR-S02", Fail),
+        (StrangerFindsAll, "AR-S03", Fail),
+        (FiltersByAnyId, "AR-S09", Fail),
+        (ActionNameInId, "AR-S03", Fail),
+        (OddPageFindsNothing, "AR-P06", Fail),
+        (OddPageFindsNothing, "AR-P10", Fail),
+        (OddPageFindsNothing, "AR-P11", Fail),
+        (OddPageFindsNothing, "AR-P12", Fail),
+        (ZeroLimitLacksResults, "AR-P07", Fail),
+        (SixtyOnePages, "AR-P01", Fail),
+        (EmptyChallenge, "AR-A03", Warn),
+        (NoEvaluationEndpoint, "c-2-2-1", Fail),
+        (NoVersion, "AR-M04", Warn),
+        (BrokenSignature, "AR-M02", Fail),
     ]
 };
 

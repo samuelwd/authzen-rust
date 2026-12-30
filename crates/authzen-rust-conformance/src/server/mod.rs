@@ -230,14 +230,30 @@ const JSON: (&str, &str) = ("content-type", "application/json");
 
 impl Ctx<'_> {
     /// Returns whether the server offers this API. If it doesn't, marks the
-    /// case as skipped.
+    /// case as skipped. For the Access Evaluation API, the case fails instead,
+    /// because the metadata must contain its endpoint (Section 9.1.1).
     fn offers(&mut self, endpoint: Endpoint) -> bool {
         let offered = self.session.address(endpoint).is_some();
         if !offered {
-            self.check
-                .skip(format!("the metadata has no {}", endpoint.parameter()));
+            let why = format!("the metadata has no {}", endpoint.parameter());
+            if endpoint == Endpoint::Evaluation {
+                self.check.say(Weight::Must, why);
+            } else {
+                self.check.skip(why);
+            }
         }
         offered
+    }
+
+    /// Returns the kinds of searches that the server offers. If it offers none,
+    /// marks the case as skipped.
+    fn searches(&mut self) -> Vec<Kind> {
+        let mut kinds = vec![Kind::Subject, Kind::Resource, Kind::Action];
+        kinds.retain(|kind| self.has(Endpoint::Search(*kind)));
+        if kinds.is_empty() {
+            self.check.skip("the metadata has no search endpoint");
+        }
+        kinds
     }
 
     /// Returns whether the server offers this API, for a case that can continue
@@ -367,6 +383,33 @@ impl Ctx<'_> {
         }
     }
 
+    /// Checks that this response to an evaluation is a permit. `what` describes
+    /// the request.
+    fn permits(&mut self, reply: &Reply, what: &str) {
+        if let Some(answer) = self.success(reply, what) {
+            let decision = self.decision_of(&answer, "the answer");
+            self.check
+                .must(decision != Some(false), || format!("a deny for {what}"));
+        }
+    }
+
+    /// Sends the request [`good`] of this API, or a variant of it that must have
+    /// the same response, and checks the decisions or results.
+    fn answers(&mut self, endpoint: Endpoint, body: &Value) {
+        match endpoint {
+            Endpoint::Evaluation => self.decides(endpoint, body, true),
+            Endpoint::Evaluations => self.decides_all(body, &[true, true]),
+            Endpoint::Search(kind) => {
+                let expected = match kind {
+                    Kind::Subject => ["alice", "bob"],
+                    Kind::Resource => ["record-1", "record-2"],
+                    Kind::Action => ["read", "write"],
+                };
+                self.finds(kind, body, &expected);
+            }
+        }
+    }
+
     /// Requests a batch, and checks and returns its decisions. Returns `None`
     /// if there is no successful response, or if the response has no
     /// `evaluations` array or an item without a boolean decision.
@@ -427,10 +470,19 @@ impl Ctx<'_> {
         }
     }
 
-    /// Runs a search. Checks that each result is an entity of the requested
-    /// type (Section 8.3), and returns the results and the whole response.
+    /// Runs a search, and checks its response with
+    /// [`results_of`](Ctx::results_of). Returns the results and the whole
+    /// response.
     fn search(&mut self, kind: Kind, body: &Value) -> Option<(Vec<Value>, Value)> {
         let answer = self.ask(Endpoint::Search(kind), body)?;
+        let results = self.results_of(kind, body, &answer)?;
+        Some((results, answer))
+    }
+
+    /// Returns the results in the response to the search `body`. Checks that
+    /// each result is an entity of the requested type (Section 8.3), and checks
+    /// the form of the `context` and the `page`.
+    fn results_of(&mut self, kind: Kind, body: &Value, answer: &Value) -> Option<Vec<Value>> {
         let results = answer.get("results").and_then(Value::as_array).cloned();
         self.check.must(results.is_some(), || {
             format!("no results array: {}", brief(&answer.to_string()))
@@ -466,8 +518,8 @@ impl Ctx<'_> {
                 )
             });
         }
-        self.page_of(&answer);
-        Some((results, answer))
+        self.page_of(answer);
+        Some(results)
     }
 
     /// Checks the `page` of a response (Section 8.2.2), and returns the next
@@ -509,7 +561,7 @@ impl Ctx<'_> {
         let mut asked = body.clone();
         for _ in 0..PAGES {
             let (results, answer) = self.search(kind, &asked)?;
-            found.extend(names(&results));
+            found.extend(names(kind, &results));
             let token = self.page_of(&answer);
             if token.is_empty() {
                 return Some(found);
@@ -552,11 +604,12 @@ impl Ctx<'_> {
 /// last page.
 const PAGES: usize = 60;
 
-/// Returns the `id` or `name` of each entity.
-fn names(entities: &[Value]) -> Vec<String> {
+/// Returns the `name` of each action, or the `id` of each subject or resource.
+fn names(kind: Kind, entities: &[Value]) -> Vec<String> {
+    let key = if kind == Kind::Action { "name" } else { "id" };
     entities
         .iter()
-        .filter_map(|entity| entity.get("id").or_else(|| entity.get("name")))
+        .filter_map(|entity| entity.get(key))
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect()

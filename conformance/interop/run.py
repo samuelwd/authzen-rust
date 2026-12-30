@@ -44,6 +44,11 @@ def answer(endpoint, body):
     return sorted(json.dumps(entity, sort_keys=True) for entity in body["results"])
 
 
+def same(got, expected):
+    # Python treats 1 and True as equal, but their JSON differs.
+    return json.dumps(got, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
 def main():
     address, folder = sys.argv[1].rstrip("/"), pathlib.Path(sys.argv[2])
     wrong = 0
@@ -67,7 +72,7 @@ def main():
                 expected = case["expected"]
                 if path.startswith("search"):
                     expected = answer(path, expected)
-                if got == expected:
+                if same(got, expected):
                     right[path] += 1
                 else:
                     wrong += 1

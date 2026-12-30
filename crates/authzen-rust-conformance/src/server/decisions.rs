@@ -172,10 +172,8 @@ pub(super) fn cases() -> Vec<Case> {
                 if let Some(reply) = ctx.post(ONE, &body) {
                     if reply.status == 400 {
                         ctx.check.should(false, || "refused".to_owned());
-                    } else if let Some(answer) = ctx.success(&reply, "a null property") {
-                        let decision = ctx.decision_of(&answer, "the answer");
-                        ctx.check
-                            .must(decision != Some(false), || "a deny".to_owned());
+                    } else {
+                        ctx.permits(&reply, "a null property");
                     }
                 }
             },
@@ -196,8 +194,10 @@ pub(super) fn cases() -> Vec<Case> {
                         let decision = ctx.decision_of(&answer, "the answer");
                         ctx.check
                             .must(decision != Some(true), || "a permit".to_owned());
+                        if decision == Some(false) {
+                            ctx.check.note("answered with a deny");
+                        }
                     }
-                    ctx.check.note("answered with a deny");
                 } else {
                     ctx.check.must(reply.status >= 500, || {
                         format!("status {}, though the request is right", reply.status)

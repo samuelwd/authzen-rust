@@ -129,9 +129,9 @@ impl Table {
     /// request and filled in its defaults.
     pub fn decide(&self, request: &Value) -> Result<Verdict, EvaluationFailed> {
         let mut facts = request.clone();
-        self.lend(&mut facts, "subject", &self.subjects);
-        self.lend(&mut facts, "resource", &self.resources);
-        self.lend(&mut facts, "action", &self.actions);
+        lend(&mut facts, Kind::Subject, &self.subjects);
+        lend(&mut facts, Kind::Resource, &self.resources);
+        lend(&mut facts, Kind::Action, &self.actions);
         for rule in &self.rules {
             if rule
                 .when
@@ -214,26 +214,32 @@ impl Table {
             total: all.len(),
         })
     }
+}
 
-    fn lend(&self, facts: &mut Value, member: &str, listed: &[Value]) {
-        let Some(asked) = facts.get_mut(member).and_then(Value::as_object_mut) else {
-            return;
-        };
-        let known = listed.iter().find(|entity| {
-            ["type", "id", "name"]
-                .iter()
-                .all(|key| entity.get(key) == asked.get(*key))
-        });
-        let Some(lent) = known.and_then(|entity| entity["properties"].as_object()) else {
-            return;
-        };
-        let own = asked
-            .entry("properties")
-            .or_insert_with(|| Value::Object(Map::new()));
-        if let Some(own) = own.as_object_mut() {
-            for (name, value) in lent {
-                own.entry(name.clone()).or_insert_with(|| value.clone());
-            }
+/// Adds the listed properties of the request's subject, resource, or action that
+/// the request doesn't contain. Other members don't matter for finding the
+/// entity in the list, because a receiver must ignore unknown members (Section
+/// 10.1.1).
+fn lend(facts: &mut Value, kind: Kind, listed: &[Value]) {
+    let Some(asked) = facts.get_mut(kind.member()).and_then(Value::as_object_mut) else {
+        return;
+    };
+    let keys: &[&str] = match kind {
+        Kind::Subject | Kind::Resource => &["type", "id"],
+        Kind::Action => &["name"],
+    };
+    let known = listed
+        .iter()
+        .find(|entity| keys.iter().all(|key| entity.get(key) == asked.get(*key)));
+    let Some(lent) = known.and_then(|entity| entity["properties"].as_object()) else {
+        return;
+    };
+    let own = asked
+        .entry("properties")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Some(own) = own.as_object_mut() {
+        for (name, value) in lent {
+            own.entry(name.clone()).or_insert_with(|| value.clone());
         }
     }
 }
@@ -293,6 +299,24 @@ mod tests {
                 let got = decide(&table, subject.clone(), action.clone(), resource.clone());
                 assert_eq!(got, expected, "{subject} {action} {resource}");
             }
+        }
+    }
+
+    /// Section 10.1.1: unknown members must be ignored. `name` is unknown in a
+    /// subject and a resource, and `type` and `id` are unknown in an action.
+    #[test]
+    fn unknown_members_dont_hide_the_listed_properties() {
+        let alice = json!({"type": "user", "id": "alice"});
+        let bob = json!({"type": "user", "id": "bob", "name": "Bob"});
+        let two = json!({"type": "record", "id": "record-2", "name": "Two"});
+        let write = json!({"name": "write"});
+        for mut table in [Table::certification(), Table::reference()] {
+            assert!(!decide(&table, alice.clone(), write.clone(), two.clone()));
+            assert!(decide(&table, bob.clone(), write.clone(), two.clone()));
+            table.actions = vec![json!({"name": "delete", "properties": {"soft": true}})];
+            let delete = json!({"name": "delete", "type": "x", "id": "y"});
+            let one = json!({"type": "record", "id": "record-1"});
+            assert!(decide(&table, alice.clone(), delete, one));
         }
     }
 

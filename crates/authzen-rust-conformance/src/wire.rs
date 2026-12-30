@@ -145,11 +145,14 @@ fn finish(stream: &TcpStream) -> io::Result<()> {
 fn read(line: &mut dyn Line) -> io::Result<Option<Request>> {
     let mut held = Vec::new();
     let end = loop {
-        if let Some(at) = held.windows(4).position(|four| four == b"\r\n\r\n") {
-            break at + 4;
-        }
-        if held.len() > LONGEST_HEAD {
+        let end = held.windows(4).position(|four| four == b"\r\n\r\n");
+        let end = end.map(|at| at + 4);
+        // Without an end, the head is at least as long as what was read so far.
+        if end.unwrap_or(held.len()) > LONGEST_HEAD {
             return Err(io::Error::other("a request's head is too long"));
+        }
+        if let Some(end) = end {
+            break end;
         }
         if !more(line, &mut held)? {
             return Ok(None);
@@ -265,4 +268,23 @@ pub(crate) fn head(status: u16, headers: &[(&str, &str)], length: Option<usize>)
     }
     head.push_str("\r\n");
     head.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{LONGEST_HEAD, read};
+
+    /// Checks the limit when the end of the head arrives together with the bytes
+    /// that exceed the limit.
+    #[test]
+    fn a_head_over_the_limit_is_refused() {
+        for (length, accepted) in [(LONGEST_HEAD, true), (LONGEST_HEAD + 1, false)] {
+            let (start, end) = ("GET / HTTP/1.1\r\nX: ", "\r\n\r\n");
+            let value = "a".repeat(length - start.len() - end.len());
+            let mut line = Cursor::new(format!("{start}{value}{end}").into_bytes());
+            assert_eq!(read(&mut line).is_ok(), accepted, "{length}");
+        }
+    }
 }

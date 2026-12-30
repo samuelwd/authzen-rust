@@ -1,6 +1,6 @@
-//! Fuzzes the whole service. It must respond to any body within the size limit
-//! with a JSON object and the status 200 or 400, and must accept only its own
-//! page tokens.
+//! Fuzzes the whole service. It must respond to any body with a JSON object. The
+//! status must be 413 for a body over the size limit, and 200 or 400 for any
+//! other body. The service must accept only its own page tokens.
 
 #![no_main]
 
@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
 
-use authzen_rust::server::{Body, Call, Error, Found, Pdp, PdpService};
+use authzen_rust::server::{Body, Call, Error, Found, Limits, Pdp, PdpService};
 use authzen_rust::{Api, Decision, EvaluationRequest, Subject, SubjectSearchRequest, json};
 use http::{Request, Response};
 use http_body::Frame;
@@ -75,8 +75,14 @@ fn post(path: &str, body: &[u8]) -> (u16, serde_json::Value) {
         .unwrap();
     let response: Response<Body> = runtime.block_on(service.clone().call(request)).unwrap();
     let status = response.status().as_u16();
+    let too_large = body.len() > Limits::default().max_body_bytes;
     let body = json::parse(&response.body().to_bytes(), 128, usize::MAX).unwrap();
     assert!(body.is_object());
+    if too_large {
+        assert_eq!(status, 413, "{body}");
+    } else {
+        assert!(matches!(status, 200 | 400), "{status} {body}");
+    }
     (status, body)
 }
 
@@ -87,7 +93,6 @@ fuzz_target!(|bytes: &[u8]| {
         "/access/v1/search/subject",
     ] {
         let (status, body) = post(path, bytes);
-        assert!(matches!(status, 200 | 400), "{status} {body}");
         if status == 200 && path.ends_with("evaluation") {
             let request = EvaluationRequest::from_slice(bytes).unwrap();
             assert_eq!(body["decision"], request.subject.id == request.resource.id);
@@ -103,24 +108,36 @@ fuzz_target!(|bytes: &[u8]| {
         });
         post("/access/v1/search/subject", body.to_string().as_bytes())
     };
-    static ISSUED: OnceLock<String> = OnceLock::new();
+    // The search has five results, so the service issues tokens for two more pages.
+    static ISSUED: OnceLock<Vec<String>> = OnceLock::new();
     let issued = ISSUED.get_or_init(|| {
-        let (_, body) = search("");
-        body["page"]["next_token"].as_str().unwrap().to_string()
+        let mut tokens = Vec::new();
+        let mut token = String::new();
+        loop {
+            let (_, body) = search(&token);
+            token = body["page"]["next_token"].as_str().unwrap().to_string();
+            if token.is_empty() {
+                assert_eq!(tokens.len(), 2);
+                return tokens;
+            }
+            tokens.push(token.clone());
+        }
     });
-    if let Ok(token) = std::str::from_utf8(bytes)
-        && !token.is_empty()
-        && token != issued
-    {
-        assert_eq!(search(token).0, 400);
+    let accepted = |token: &str| {
+        let own = issued.iter().any(|issued| issued == token);
+        // `post` checks that every other status is right.
+        assert_eq!(search(token).0 == 200, own || token.is_empty());
+    };
+    if let Ok(token) = std::str::from_utf8(bytes) {
+        accepted(token);
     }
     // Use the bytes as changes to a page token from the service.
-    let mut changed = issued.clone().into_bytes();
+    let mut changed = issued[0].clone().into_bytes();
     for [at, to] in bytes.as_chunks().0 {
         let at = usize::from(*at) % changed.len();
         changed[at] = to & 0x7F;
     }
     let changed = String::from_utf8(changed).unwrap();
     // Control characters such as NUL are escaped in the JSON.
-    assert_eq!(search(&changed).0 == 200, changed == *issued);
+    accepted(&changed);
 });

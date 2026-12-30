@@ -6,8 +6,8 @@ use std::thread;
 use serde_json::{Value, json};
 
 use super::{
-    Area, Case, Ctx, Endpoint, Identity, JSON, Reply, action, alice_reads, bad, bob_writes, case,
-    evaluation, good, record, subject, user, with, without,
+    Area, Case, Ctx, Endpoint, Fixture, Identity, JSON, Reply, action, alice_reads, bad,
+    bob_writes, case, evaluation, good, record, resource, subject, user, with, without,
     working_group::{echoes, refused_type},
 };
 use crate::report::{Weight, brief};
@@ -37,9 +37,12 @@ fn transport() -> Vec<Case> {
                 for kind in ["application/json; charset=utf-8", "Application/JSON"] {
                     let body = alice_reads().to_string();
                     if let Some(reply) = ctx.send(ONE, &[("content-type", kind)], body.as_bytes()) {
-                        ctx.check.should(reply.status == 200, || {
-                            format!("status {} for {kind}", reply.status)
-                        });
+                        if reply.status == 200 {
+                            ctx.permits(&reply, kind);
+                        } else {
+                            ctx.check
+                                .should(false, || format!("status {} for {kind}", reply.status));
+                        }
                     }
                 }
             },
@@ -170,8 +173,9 @@ fn transport() -> Vec<Case> {
                             })
                         })
                         .collect();
+                    let panicked = |_| vec!["a thread of the suite panicked".to_owned()];
                     runs.into_iter()
-                        .flat_map(|run| run.join().unwrap_or_default())
+                        .flat_map(|run| run.join().unwrap_or_else(panicked))
                         .collect()
                 });
                 for fault in faults {
@@ -190,11 +194,7 @@ fn transport() -> Vec<Case> {
                 let body = alice_reads().to_string();
                 match ctx.session.in_chunks(ONE, body.as_bytes()) {
                     Ok(reply) if reply.status == 200 => {
-                        if let Some(answer) = ctx.success(&reply, "a request in chunks") {
-                            let decision = ctx.decision_of(&answer, "the answer");
-                            ctx.check
-                                .must(decision != Some(false), || "a deny".to_owned());
-                        }
+                        ctx.permits(&reply, "a request in chunks");
                     }
                     Ok(reply) => ctx.check.should(false, || {
                         format!("status {} for a request in chunks", reply.status)
@@ -219,9 +219,9 @@ fn transport() -> Vec<Case> {
                         for (body, reply) in bodies.iter().zip(replies) {
                             let got = reply.json().and_then(|answer| answer["decision"].as_bool());
                             let right = if *body == yes {
-                                got == Some(true)
+                                reply.status == 200 && got == Some(true)
                             } else if *body == no {
-                                got == Some(false)
+                                reply.status == 200 && got == Some(false)
                             } else {
                                 reply.status == 400
                             };
@@ -253,10 +253,13 @@ fn transport() -> Vec<Case> {
                     alice_reads().to_string().as_bytes(),
                 ) {
                     Ok(reply) => {
-                        ctx.check.should(reply.status == 200, || {
-                            format!("status {} beside them", reply.status)
-                        });
                         let took = begun.elapsed();
+                        if reply.status == 200 {
+                            ctx.permits(&reply, "a request beside them");
+                        } else {
+                            ctx.check
+                                .should(false, || format!("status {} beside them", reply.status));
+                        }
                         ctx.check
                             .should(took.as_secs() < 5, || format!("{took:?} beside them"));
                     }
@@ -320,7 +323,12 @@ fn one_of_many(session: &super::Session, turn: usize) -> Option<String> {
         return Some("another request's identifier, or none".to_owned());
     }
     let decision = reply.json().and_then(|answer| answer["decision"].as_bool());
-    (decision != Some(expected)).then(|| format!("{decision:?} where {expected} is expected"))
+    (reply.status != 200 || decision != Some(expected)).then(|| {
+        format!(
+            "status {}, {decision:?} where {expected} is expected",
+            reply.status
+        )
+    })
 }
 
 /// Returns a request with its members in this order, for JSON that `json!` can't create.
@@ -374,6 +382,15 @@ fn json_texts() -> Vec<Case> {
                     body["action"]["id"] = json!("write");
                     body["decision"] = json!(false);
                     ctx.decides(ONE, &body, true);
+                }
+                if ctx.settings.fixture == Fixture::Reference {
+                    // The server's data says that record-2 is archived. A server that
+                    // also compares the unknown `name` doesn't find record-2, and
+                    // permits the request.
+                    let mut body = evaluation(user("alice"), action("write"), record("record-2"));
+                    ctx.decides(ONE, &body, false);
+                    body["resource"]["name"] = json!("x");
+                    ctx.decides(ONE, &body, false);
                 }
             },
         ),
@@ -627,7 +644,9 @@ fn json_texts() -> Vec<Case> {
                         &format!(r#"{{"name":"read","properties":{{"n":{value}}}}}"#),
                         FIRST,
                     );
-                    harmless(ctx, "100,000 levels", ONE, &body);
+                    if let Some(reply) = harmless(ctx, "100,000 levels", ONE, &body) {
+                        ctx.permits(&reply, "100,000 levels");
+                    }
                 }
             },
         ),
@@ -646,7 +665,9 @@ fn json_texts() -> Vec<Case> {
                         "x".repeat(16 << 20)
                     ),
                 );
-                harmless(ctx, "16 MiB", ONE, &body);
+                if let Some(reply) = harmless(ctx, "16 MiB", ONE, &body) {
+                    ctx.permits(&reply, "16 MiB");
+                }
             },
         ),
     ]
@@ -670,25 +691,31 @@ pub(super) fn either(ctx: &mut Ctx<'_>, reply: &Reply, expected: bool, what: &st
 }
 
 /// Section 11.7: checks that the server still answers the next request, whatever its response to
-/// this one is.
-pub(super) fn harmless(ctx: &mut Ctx<'_>, what: &str, endpoint: Endpoint, body: &str) {
+/// this one is. Returns the response if its status is 200, so that the caller can check it.
+pub(super) fn harmless(
+    ctx: &mut Ctx<'_>,
+    what: &str,
+    endpoint: Endpoint,
+    body: &str,
+) -> Option<Reply> {
     if !ctx.offers(endpoint) {
-        return;
+        return None;
     }
     // A server may close the connection instead of reading the whole body.
-    match ctx
+    let sent = ctx
         .session
-        .send(endpoint, Identity::Own, &[JSON], body.as_bytes())
-    {
+        .send(endpoint, Identity::Own, &[JSON], body.as_bytes());
+    match &sent {
         Ok(reply) => {
             ctx.check.should(reply.status < 500, || {
                 format!("status {} for {what}", reply.status)
             });
             ctx.check.note(format!("{what}: status {}", reply.status));
         }
-        Err(why) => ctx.check.note(format!("{what}: {}", brief(&why))),
+        Err(why) => ctx.check.note(format!("{what}: {}", brief(why))),
     }
     ctx.decides(ONE, &alice_reads(), true);
+    sent.ok().filter(|reply| reply.status == 200)
 }
 
 /// Returns a value of each JSON type except `right` and null.
@@ -841,10 +868,13 @@ fn fields() -> Vec<Case> {
             |ctx| {
                 // Empty strings are valid strings, so the members aren't missing. But no rule
                 // permits access for them.
+                let write = || action("write");
                 for body in [
-                    evaluation(user(""), action("write"), record("record-1")),
-                    evaluation(subject("", "alice"), action("write"), record("record-1")),
+                    evaluation(user(""), write(), record("record-1")),
+                    evaluation(subject("", "alice"), write(), record("record-1")),
                     evaluation(user("alice"), action(""), record("record-1")),
+                    evaluation(user("alice"), write(), resource("", "record-1")),
+                    evaluation(user("bob"), write(), record("")),
                 ] {
                     if let Some(reply) = ctx.post(ONE, &body) {
                         either(ctx, &reply, false, "an empty string");
@@ -905,10 +935,11 @@ fn identity() -> Vec<Case> {
             CORE,
             move |ctx| {
                 each(ctx, Identity::Nobody, |ctx, reply| {
-                    ctx.check
-                        .should(reply.header("www-authenticate").is_some(), || {
-                            "no WWW-Authenticate".to_owned()
-                        });
+                    let challenge = reply.header("www-authenticate");
+                    ctx.check.should(
+                        challenge.is_some_and(|value| !value.trim().is_empty()),
+                        || format!("WWW-Authenticate {challenge:?}"),
+                    );
                 });
             },
         ),

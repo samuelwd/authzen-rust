@@ -33,7 +33,8 @@ fn untrusted(
         stage.check.skip("this run is without TLS");
         return;
     }
-    let Ok(scene) = stage.scene_with(tls(stage), always(|| Wire::Text(PERMIT.to_owned()))) else {
+    let tls = tls(stage);
+    let Some(scene) = stage.scene_with(tls, always(|| Wire::Text(PERMIT.to_owned()))) else {
         return;
     };
     let target = stage.target(&scene.url.replacen("http://", "https://", 1));

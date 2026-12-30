@@ -76,16 +76,25 @@ def servers():
     return "\n\n".join(parts)
 
 
+def seconds(lengths):
+    shown = " or ".join(f"{length:g}" for length in sorted(lengths))
+    return f"{shown} second{'' if shown == '1' else 's'}"
+
+
 def conditions():
     count = len({row["round"] for row in rows})
     others = max(row["others"] for row in rows)
     full = [row["most"]["cpu"] for row in rows if row["pdp"] == "floor"]
     longest = max(row["warm_up"]["seconds"] for row in rows)
+    # Older results don't contain the length of a load. It was 5 seconds, unless run.sh had `-s`.
+    loads = {row["warm_up"].get("load", 5) for row in rows}
     return (
         f"- **Rounds:** {count}. Each round measures every server once, and starts with a different one.\n"
         f"- **Other work:** With all servers paused, the machine used at most {others:.2f} of its CPUs.\n"
-        f"- **Warm-up:** Before each measurement, loads of 5 seconds with 32 connections until three in a row "
-        f"differed by less than 5%. For the servers on a JVM (AuthzForce and Keycloak), at least 60 seconds, and until "
+        f"- **Warm-up:** Before each measurement, loads of {seconds(loads)} with 32 connections until three in a row "
+        f"differed by less than 5%. For the servers on a JVM (AuthzForce and Keycloak), at least "
+        # round.py gives a JVM at least 12 loads.
+        f"{seconds({12 * load for load in loads})}, and until "
         f"the mean of those three was less than 2% above the mean of the three before. "
         f"The longest warm-up was {longest:.0f} seconds.\n"
         f"- **Load generator:** \"HTTP only\" used {min(full):.0%} to {max(full):.0%} of its CPU at the highest rate."

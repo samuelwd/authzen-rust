@@ -71,6 +71,8 @@ pub enum Fault {
     AnyTime,
     FallsBack,
     PlainWithoutExp,
+    ExtraPermit,
+    LaterIdIsEmpty,
 }
 
 pub struct Factory(pub Option<Fault>);
@@ -318,7 +320,12 @@ impl Pep {
         }
         // Section 10.1.3: the PDP must return the identifier. This client
         // rejects a response without the same identifier.
-        let id = format!("pep-{}", self.sent.fetch_add(1, Ordering::SeqCst));
+        let number = self.sent.fetch_add(1, Ordering::SeqCst);
+        let id = if number > 0 && self.is(Fault::LaterIdIsEmpty) {
+            String::new()
+        } else {
+            format!("pep-{number}")
+        };
         let answer = request.header("x-request-id", &id).send(body.to_string());
         let answer = answer.map_err(|error| error.to_string())?;
         let given = answer.headers().get("x-request-id");
@@ -389,6 +396,9 @@ impl Client for Pep {
                     "{} decisions for {count} evaluations",
                     decisions.len()
                 ));
+            }
+            if self.is(Fault::ExtraPermit) && request.get("options").is_some() {
+                decisions.push(true);
             }
             if self.is(Fault::ReversesBatch) {
                 decisions.reverse();

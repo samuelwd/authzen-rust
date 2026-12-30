@@ -262,10 +262,13 @@ async fn blocking_pdps_are_held_to_the_same_rules() {
             results
         );
     }
-    assert_eq!(post(&service, ONE, &ask("slow")).await.0, 500);
+    let slow = post(&service, ONE, &ask("slow")).await.0;
     // The thread is still running, so it still holds the only place.
-    assert_eq!(post(&service, ONE, &ask("read")).await.0, 503);
+    let next = post(&service, ONE, &ask("read")).await.0;
+    // Set the flag before the assertion: if it fails, the runtime still waits for
+    // the thread.
     go_on.store(true, Ordering::SeqCst);
+    assert_eq!((slow, next), (500, 503));
     while post(&service, ONE, &ask("read")).await.0 == 503 {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

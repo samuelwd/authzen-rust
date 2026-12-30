@@ -147,6 +147,8 @@ const FAULTS: &[(Fault, &str, Verdict)] = {
         (FallsBack, "AR-CD21", Warn),
         (FallsBack, "AR-CD22", Warn),
         (Panics, "AR-CE01", Fail),
+        (ExtraPermit, "AR-CB04", Fail),
+        (LaterIdIsEmpty, "AR-CR02", Warn),
     ]
 };
 

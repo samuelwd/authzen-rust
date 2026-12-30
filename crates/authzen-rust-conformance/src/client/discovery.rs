@@ -56,7 +56,7 @@ struct Discovered {
 /// Lets the client discover the PDP at the scene's address with `path` appended, and asks for one
 /// decision.
 fn discover(stage: &mut Stage<'_>, path: &str, script: Script) -> Option<Discovered> {
-    let scene = stage.scene(script).ok()?;
+    let scene = stage.scene(script)?;
     let target = stage.target(&format!("{}{path}", scene.url));
     let got = stage.call_discovered(target, Must, ask);
     Some(Discovered { got, scene })
@@ -172,7 +172,7 @@ fn right() -> Vec<Case> {
             &["R69", "N9"],
             |stage| {
                 // The two sections contradict each other (requirements.md, "Ambiguities").
-                let Ok(scene) = stage.scene(publishes(proper)) else {
+                let Some(scene) = stage.scene(publishes(proper)) else {
                     return;
                 };
                 let target = stage.target(&scene.url);
@@ -269,7 +269,7 @@ fn wrong() -> Vec<Case> {
                     stage.check.skip("this run is without TLS");
                     return;
                 }
-                let Ok(open) = stage.plain(always(|| Wire::Text(PERMIT.to_owned()))) else {
+                let Some(open) = stage.plain(always(|| Wire::Text(PERMIT.to_owned()))) else {
                     return;
                 };
                 let endpoint = format!("{}/access/v1/evaluation", open.url);
@@ -364,7 +364,7 @@ fn wrong() -> Vec<Case> {
                         json!(named.lock().map(|url| url.clone()).unwrap_or_default());
                     metadata
                 });
-                let Ok(other) = stage.scene(theirs) else {
+                let Some(other) = stage.scene(theirs) else {
                     return;
                 };
                 let to = format!("{}{WELL_KNOWN}", other.url);
@@ -428,7 +428,7 @@ fn wrong() -> Vec<Case> {
             "metadata without end",
             &["R88"],
             |stage| {
-                let Ok(scene) = stage.scene(answers(|base| {
+                let Some(scene) = stage.scene(answers(|base| {
                     Wire::Flood(format!("{{\"policy_decision_point\":\"{base}\",\"zzz\":\""))
                 })) else {
                     return;
@@ -470,7 +470,7 @@ fn wrong() -> Vec<Case> {
                     stage.check.skip("this run is without TLS");
                     return;
                 }
-                let Ok(open) = stage.plain(publishes(proper)) else {
+                let Some(open) = stage.plain(publishes(proper)) else {
                     return;
                 };
                 let got = stage.call_discovered(stage.target(&open.url), Must, ask);

@@ -112,7 +112,7 @@ fn meets(
             }
         },
     );
-    let scene = stage.scene(script).ok()?;
+    let scene = stage.scene(script)?;
     let (target, keys) = (stage.target(&scene.url), key.set());
     let connect = stage.connect.clone();
     let got = stage.within(Must, move || {
@@ -323,7 +323,7 @@ pub(super) fn cases() -> Vec<Case> {
                     return;
                 }
                 let open = stage.plain(super::evaluation::always(|| Wire::Text(PERMIT.to_owned())));
-                let Ok(open) = open else { return };
+                let Some(open) = open else { return };
                 let endpoint = json!(format!("{}{SIGNED}", open.url));
                 keyed(stage, |stage, key, _| {
                     let plain = altered(key.clone(), "access_evaluation_endpoint", move |_| {

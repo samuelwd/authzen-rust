@@ -20,7 +20,8 @@ use ureq::{
 use crate::table::Kind;
 
 const JSON: &str = "application/json";
-/// The maximum number of bytes to read from a response body.
+/// The maximum number of bytes in a response body. A longer body is an error, and
+/// isn't cut off: the start of a wrong body could be a correct response.
 const MOST: u64 = 64 << 20;
 
 /// An API of the HTTPS binding (Section 10.1, Table 1).
@@ -320,9 +321,16 @@ fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result
     let (parts, body) = answer.into_parts();
     let mut bytes = Vec::new();
     body.into_reader()
-        .take(MOST)
+        .take(MOST + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("status {}, and then: {error}", parts.status.as_u16()))?;
+    if bytes.len() as u64 > MOST {
+        return Err(format!(
+            "status {}, and a body of more than {} MiB",
+            parts.status.as_u16(),
+            MOST >> 20
+        ));
+    }
     Ok(Reply {
         status: parts.status.as_u16(),
         headers: parts
@@ -368,7 +376,31 @@ fn agent(timeout: Duration, ca_pem: Option<&str>, idle: usize) -> Result<Agent, 
 
 #[cfg(test)]
 mod tests {
-    use super::metadata_url;
+    use std::sync::Arc;
+
+    use super::{Endpoint, Identity, MOST, Session, metadata_url};
+    use crate::{server::Settings, wire};
+
+    /// Checks that a body over the limit is an error. Its first `MOST` bytes are
+    /// valid JSON, and a decision.
+    #[test]
+    fn a_body_over_the_limit_is_no_response() {
+        for (more, accepted) in [("", true), ("x", false)] {
+            let handler = move |request: &wire::Request, line: &mut dyn wire::Line| {
+                if request.method == "GET" {
+                    return wire::respond(line, 404, &[], b"");
+                }
+                let decision = r#"{"decision":true}"#;
+                let spaces = " ".repeat(MOST as usize - decision.len());
+                let body = format!("{decision}{spaces}{more}");
+                wire::respond(line, 200, &[], body.as_bytes())
+            };
+            let listener = wire::Listener::start(None, Arc::new(handler)).unwrap();
+            let session = Session::open(&Settings::new(listener.url())).unwrap();
+            let reply = session.send(Endpoint::Evaluation, Identity::Own, &[], b"{}");
+            assert_eq!(reply.is_ok(), accepted);
+        }
+    }
 
     /// Checks that the well-known string goes between the host and the path,
     /// including the example in Section 9.2.

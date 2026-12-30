@@ -218,62 +218,75 @@ fn identified(mut bytes: Vec<u8>, id: Option<&str>) -> Vec<u8> {
 /// has its own limit.
 const ENDLESS: usize = 3_000;
 
+fn start(tls: Option<Arc<rustls::ServerConfig>>, script: Script) -> Result<Scene, String> {
+    let seen: Arc<Mutex<Vec<Request>>> = Arc::default();
+    let sent: Arc<AtomicUsize> = Arc::default();
+    let base: Arc<Mutex<String>> = Arc::default();
+    let (all, own, count) = (seen.clone(), base.clone(), sent.clone());
+    let listener = Listener::start(
+        tls,
+        Arc::new(move |request: &Request, line: &mut dyn Line| {
+            let number = {
+                let mut all = all.lock().map_err(|_| io::Error::other("poisoned"))?;
+                all.push(request.clone());
+                all.len() - 1
+            };
+            let base = own.lock().map(|base| base.clone()).unwrap_or_default();
+            let wire = script(
+                request,
+                &Turn {
+                    number,
+                    base: &base,
+                },
+            );
+            write(wire, request, line, &count)
+        }),
+    )
+    .map_err(|error| error.to_string())?;
+    let url = listener.url();
+    if let Ok(mut base) = base.lock() {
+        base.clone_from(&url);
+    }
+    Ok(Scene {
+        url,
+        seen,
+        sent,
+        _listener: listener,
+    })
+}
+
 impl Stage<'_> {
-    /// Starts a server that follows this script.
-    pub(super) fn scene(&self, script: Script) -> Result<Scene, String> {
+    /// Starts a server that follows this script. If it can't start, marks the case
+    /// as skipped, and returns `None`. The other functions that start a server
+    /// do the same.
+    pub(super) fn scene(&mut self, script: Script) -> Option<Scene> {
         let tls = self.settings.tls.then(|| self.authority.server());
         self.scene_with(tls, script)
     }
 
     /// Starts a server whose certificate the client has no reason to trust.
-    pub(super) fn stranger(&self, script: Script) -> Result<Scene, String> {
+    pub(super) fn stranger(&mut self, script: Script) -> Option<Scene> {
         self.scene_with(Some(self.stranger.server()), script)
     }
 
     /// Starts a server without TLS.
-    pub(super) fn plain(&self, script: Script) -> Result<Scene, String> {
+    pub(super) fn plain(&mut self, script: Script) -> Option<Scene> {
         self.scene_with(None, script)
     }
 
     pub(super) fn scene_with(
-        &self,
+        &mut self,
         tls: Option<Arc<rustls::ServerConfig>>,
         script: Script,
-    ) -> Result<Scene, String> {
-        let seen: Arc<Mutex<Vec<Request>>> = Arc::default();
-        let sent: Arc<AtomicUsize> = Arc::default();
-        let base: Arc<Mutex<String>> = Arc::default();
-        let (all, own, count) = (seen.clone(), base.clone(), sent.clone());
-        let listener = Listener::start(
-            tls,
-            Arc::new(move |request: &Request, line: &mut dyn Line| {
-                let number = {
-                    let mut all = all.lock().map_err(|_| io::Error::other("poisoned"))?;
-                    all.push(request.clone());
-                    all.len() - 1
-                };
-                let base = own.lock().map(|base| base.clone()).unwrap_or_default();
-                let wire = script(
-                    request,
-                    &Turn {
-                        number,
-                        base: &base,
-                    },
-                );
-                write(wire, request, line, &count)
-            }),
-        )
-        .map_err(|error| error.to_string())?;
-        let url = listener.url();
-        if let Ok(mut base) = base.lock() {
-            base.clone_from(&url);
+    ) -> Option<Scene> {
+        match start(tls, script) {
+            Ok(scene) => Some(scene),
+            Err(why) => {
+                self.check
+                    .skip(format!("the scripted server didn't start: {why}"));
+                None
+            }
         }
-        Ok(Scene {
-            url,
-            seen,
-            sent,
-            _listener: listener,
-        })
     }
 
     pub(super) fn target(&self, base_url: &str) -> Target {
@@ -415,19 +428,13 @@ impl Stage<'_> {
 
     fn played<T>(
         &mut self,
-        scene: Result<Scene, String>,
+        scene: Option<Scene>,
         call: impl FnOnce(&mut Self, &Scene) -> Option<Got<T>>,
     ) -> Option<Played<T>> {
-        match scene {
-            Ok(scene) => Some(Played {
-                got: call(self, &scene),
-                scene,
-            }),
-            Err(why) => {
-                self.check
-                    .skip(format!("the scripted server didn't start: {why}"));
-                None
-            }
-        }
+        let scene = scene?;
+        Some(Played {
+            got: call(self, &scene),
+            scene,
+        })
     }
 }

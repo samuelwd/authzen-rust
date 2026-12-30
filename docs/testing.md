@@ -46,7 +46,7 @@ No run in this table failed:
 |---|---|---|---|---|
 | `json` | `json::parse` accepts what `serde_json` rejects, or returns another value | 2,394,201 | 1 | `197c3e7` |
 | `batch` | A request changes when it's written and read again, or `read_response` accepts a length that the semantic doesn't allow | 482,816 | 1 | `197c3e7` |
-| `service` | A body gets a status other than 200 or 400, a wrong decision, or a page for a changed token | 12,981,551 | 45 | `6597b54` |
+| `service` | A body within the size limit gets a status other than 200 or 400, a wrong decision, or a page for a changed token | 12,981,551 | 45 | `6597b54` |
 | `answer` | `Decision::from_slice` returns a permit without `"decision": true`, or a search response has another type | 781,042 | 1 | `197c3e7` |
 | `signed_metadata` | The client accepts metadata without the issuer's signature, or uses an endpoint that isn't in the JWT | 22,543,709 | 45 | `6597b54` |
 
@@ -68,8 +68,8 @@ cargo +nightly fuzz run json -- -max_total_time=60
 
 | Faults | Injected | Caught |
 |---|---|---|
-| In the server that tests the conformance suite | 64 | 64 by the suite |
-| In the client that tests the conformance suite | 42 | 42 by the suite |
+| In the server that tests the conformance suite | 82 | 82 by the suite |
+| In the client that tests the conformance suite | 44 | 44 by the suite |
 | In `certification-pdp` | 13 | [12 by the OpenID Foundation's suite](openid-suite.md#what-the-suite-detects) |
 
 The OpenID Foundation's suite doesn't detect a PDP that ignores `page.limit`, because [pagination is optional](https://openid.net/specs/authorization-api-1_0.html#section-8.2). With this fault in the library, 14 of its own tests fail.

@@ -398,10 +398,7 @@ fn batch() -> Vec<Case> {
             &["N4", "N6"],
             Core,
             move |ctx| {
-                let got = ctx.batch(&two());
-                ctx.check.must(got.is_none_or(|got| got.len() == 2), || {
-                    "not two decisions".to_owned()
-                });
+                ctx.decides_all(&two(), &[true, true]);
             },
         ),
         case(
@@ -462,19 +459,17 @@ fn batch() -> Vec<Case> {
             &["N4"],
             Core,
             |ctx| {
-                let got = ctx.batch(&json!({
-                "subject": user("alice"),
-                "action": action("read"),
-                "context": {"time": "2025-06-27T18:03-07:00"},
-                "evaluations": [
-                    {"resource": record("record-1")},
-                    {"resource": record("record-2"),
-                        "context": {"time": "2025-06-27T19:00-07:00", "source": "batch-override"}}
-                ]
-            }));
-                ctx.check.must(got.is_none_or(|got| got.len() == 2), || {
-                    "not two decisions".to_owned()
+                let body = json!({
+                    "subject": user("alice"),
+                    "action": action("read"),
+                    "context": {"time": "2025-06-27T18:03-07:00"},
+                    "evaluations": [
+                        {"resource": record("record-1")},
+                        {"resource": record("record-2"),
+                            "context": {"time": "2025-06-27T19:00-07:00", "source": "batch-override"}}
+                    ]
                 });
+                ctx.decides_all(&body, &[true, true]);
             },
         ),
         case(
@@ -833,7 +828,7 @@ fn search() -> Vec<Case> {
                 if let Some((results, answer)) = ctx.search(Subject, &limited())
                     && ctx.page_of(&answer).is_empty()
                 {
-                    let names = names(&results);
+                    let names = names(Subject, &results);
                     ctx.check.must(
                         ["alice", "bob"]
                             .iter()
@@ -995,7 +990,7 @@ fn transport_and_discovery() -> Vec<Case> {
             Core,
             |ctx| {
                 for endpoint in ctx.offered() {
-                    ctx.ask(endpoint, &good(endpoint));
+                    ctx.answers(endpoint, &good(endpoint));
                 }
                 if ctx.settings.base_url.starts_with("http://") {
                     ctx.check
@@ -1011,7 +1006,7 @@ fn transport_and_discovery() -> Vec<Case> {
             Core,
             |ctx| {
                 for endpoint in ctx.offered() {
-                    ctx.ask(endpoint, &good(endpoint));
+                    ctx.answers(endpoint, &good(endpoint));
                 }
             },
         ),
@@ -1048,7 +1043,7 @@ fn transport_and_discovery() -> Vec<Case> {
             |ctx| {
                 for endpoint in ctx.offered() {
                     let body = with(good(endpoint), "futureField", json!({"nested": [1, null]}));
-                    ctx.ask(endpoint, &body);
+                    ctx.answers(endpoint, &body);
                 }
             },
         ),

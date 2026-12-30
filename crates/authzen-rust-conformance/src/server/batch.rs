@@ -205,11 +205,7 @@ fn order_and_options() -> Vec<Case> {
                     );
                     if let Some(reply) = ctx.post(MANY, &body) {
                         if semantic == "execute_all" {
-                            if let Some(answer) = ctx.success(&reply, semantic) {
-                                let decision = ctx.decision_of(&answer, "the answer");
-                                ctx.check
-                                    .must(decision != Some(false), || "a deny".to_owned());
-                            }
+                            ctx.permits(&reply, semantic);
                         } else {
                             either(ctx, &reply, true, semantic);
                         }
@@ -225,12 +221,22 @@ fn order_and_options() -> Vec<Case> {
             CORE,
             |ctx| {
                 let items = vec![json!({}); 10_000];
-                harmless(
-                    ctx,
-                    "10,000 evaluations",
-                    MANY,
-                    &with(alice_reads(), "evaluations", json!(items)).to_string(),
-                );
+                let body = with(alice_reads(), "evaluations", json!(items)).to_string();
+                // A server may reject the batch, but Section 7.2 doesn't allow a
+                // success that lacks some of the decisions.
+                if let Some(reply) = harmless(ctx, "10,000 evaluations", MANY, &body)
+                    && let Some(answer) = ctx.success(&reply, "10,000 evaluations")
+                    && let Some(got) = ctx.batch_of(&answer)
+                {
+                    let permits = got.iter().filter(|decision| **decision).count();
+                    ctx.check
+                        .must((got.len(), permits) == (10_000, 10_000), || {
+                            format!(
+                                "{} decisions and {permits} permits for 10,000 permits",
+                                got.len()
+                            )
+                        });
+                }
             },
         ),
     ]
