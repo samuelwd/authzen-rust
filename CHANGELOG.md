@@ -2,6 +2,18 @@
 
 This project uses [Semantic Versioning](https://semver.org). Before version 1.0, a minor version can break the API.
 
+## 0.2.0
+
+### Added
+
+- `server-fips`, a Cargo feature that replaces `server`. It uses the OpenSSL FIPS Provider for all cryptography of the server ([FIPS mode](docs/fips.md)). Page tokens stay the same.
+- `fips`, a Cargo feature that makes a build with other cryptography from authzen-rust fail
+
+### Changed
+
+- The server overwrites the page token key in memory when its last clone is dropped.
+- `cargo --all-features` fails, because `fips` excludes `server` and `client`. Use `--features server,signed-metadata`.
+
 ## 0.1.0
 
 First release, for the OpenID AuthZEN Authorization API 1.0 Final of January 11, 2026.

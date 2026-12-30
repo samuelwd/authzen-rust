@@ -18,7 +18,7 @@ Before you start a large change, open an issue to agree on the approach.
 ## Conformance suite
 
 ```sh
-cargo test -p authzen-rust --all-features --test conformance
+cargo test -p authzen-rust --features server,signed-metadata --test conformance
 ```
 
 A case in [`authzen-rust-conformance`](crates/authzen-rust-conformance/README.md) that fails is a bug in the library, or the known difference in [Conformance](docs/conformance.md#known-difference). Cite the specification if you change a case.

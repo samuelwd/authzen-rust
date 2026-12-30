@@ -28,5 +28,5 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.88.0 --profile minimal --no-self-update
-      - run: cargo +1.88.0 test --locked --workspace --all-features
+      - run: cargo +1.88.0 test --locked --workspace --features authzen-rust/server,authzen-rust/signed-metadata
       - run: cargo +1.88.0 check --locked -p authzen-rust --no-default-features
