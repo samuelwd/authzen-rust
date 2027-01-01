@@ -91,7 +91,7 @@ This includes the JSON parser, a tokio task with a deadline for each evaluation,
 
 ## FIPS mode
 
-**authzen-rust has no FIPS certificate, and using it doesn't make your program compliant.** FIPS 140-3 certificates are for cryptographic modules. authzen-rust can use one of these for its cryptography:
+In FIPS mode, authzen-rust does its cryptography in one of these FIPS 140-3 validated modules:
 
 | Module | Feature | FIPS 140-3 validation | Tested systems |
 |---|---|---|---|
