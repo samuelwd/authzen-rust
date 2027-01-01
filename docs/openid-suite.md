@@ -4,7 +4,9 @@
 
 ## Result
 
-Suite release-v5.3.6 (`20a8e959`), authzen-rust `99017b4`, December 25, 2026:
+None of the 4,033 tests failed. The 405 warnings are about two test configurations, which deliberately have no authentication or no metadata.
+
+Results of suite release-v5.3.6 on December 25, 2026:
 
 | Plan | Runs | Tests | Passed | Warnings | Failed | Skipped |
 |---|---|---|---|---|---|---|
@@ -29,40 +31,6 @@ Each plan except `discovery` runs with its variants `pdp_server_metadata` (`stat
 | Client certificate | `mtls` | Yes |
 | Key in `X-API-Key` | `api_key` | None, so the suite uses the default paths |
 
-## Warnings
-
-| Condition | Times | Cause |
-|---|---|---|
-| `WarnPDPAcceptsUnauthenticatedRequests` | 24 | The first configuration has no authentication ([section 11.2](https://openid.net/specs/authorization-api-1_0.html#section-11.2)). |
-| `WarnPDPPublishesNoMetadata` | 381 | The last configuration has no metadata. The suite warns in each test. |
-
-## What the suite detects
-
-`certification-pdp --fault <name>` answers wrongly on purpose. `accept-any-key` is a `certification-pdp` without `--api-key`. Failed or unfinished tests with `authzen_support` `properties` and no metadata:
-
-| Fault | `evaluation` | `evaluations` | `evaluations-comprehensive` | The three search plans |
-|---|---|---|---|---|
-| Permits every evaluation (`permit-all`) | 3 of 40 | 15 of 40 | 18 of 45 | 0 of 106 |
-| Denies every evaluation (`deny-all`) | 16 of 40 | 18 of 40 | 21 of 45 | 0 of 106 |
-| Decides for `alice`, whoever the subject is (`ignore-subject`) | 1 of 40 | 11 of 40 | 14 of 45 | 0 of 106 |
-| Ignores `properties` in the request (`ignore-properties`) | 1 of 40 | 0 of 40 | 0 of 45 | 0 of 106 |
-| Ignores the default values of a batch (`ignore-defaults`) | 0 of 40 | 18 of 40 | 22 of 45 | 0 of 106 |
-| Ignores `evaluations_semantic` (`ignore-semantic`) | 0 of 40 | 0 of 40 | 3 of 45 | 0 of 106 |
-| Returns the decisions of a batch in reverse order (`reverse-batch`) | 0 of 40 | 15 of 40 | 17 of 45 | 0 of 106 |
-| Returns denied entities in search results (`search-all`) | 0 of 40 | 0 of 40 | 0 of 45 | 31 of 106 |
-| Ignores `page.limit` (`ignore-limit`) | 0 of 40 | 0 of 40 | 0 of 45 | 0 of 106 |
-| Returns 200 with a denial in place of a 400 (`deny-invalid`) | 17 of 40 | 16 of 40 | 17 of 45 | 49 of 106 |
-| Returns no `X-Request-ID` (`drop-request-id`) | 20 of 40 | 19 of 40 | 20 of 45 | 52 of 106 |
-| Returns `"decision": "true"` (`decision-as-string`) | 19 of 40 | 20 of 40 | 24 of 45 | 3 of 106 |
-| Accepts requests without a valid API key (`accept-any-key`) | 2 of 41 | 2 of 41 | 2 of 46 | 6 of 109 |
-
-12 of the 13 faults make at least one test fail. By plan:
-
-- **Decisions:** With `authzen_support` `core`, 1 of the 36 tests of `evaluation` fails for a PDP that permits everything.
-- **`properties`:** 1 test of `evaluation` fails for a PDP that ignores them, and none in a batch.
-- **`evaluations_semantic`:** Only `evaluations-comprehensive` tests `deny_on_first_deny` and `permit_on_first_permit`.
-- **`page.limit`:** The suite skips 2 tests of each search plan if a PDP returns all results at once, because paging is optional ([section 8.2](https://openid.net/specs/authorization-api-1_0.html#section-8.2)). [Tests of the library](testing.md#injected-faults) cover the limit.
-
 ## Run it
 
 Needs Docker with Compose, OpenSSL, Cargo, and 3 GB of memory:
@@ -71,7 +39,7 @@ Needs Docker with Compose, OpenSSL, Cargo, and 3 GB of memory:
 sh conformance/openid/run.sh
 ```
 
-It takes about 5 minutes, and exits with 1 if a test fails or doesn't finish. `sh conformance/openid/run.sh faults` runs the suite against the faults above, writes to `target/openid-suite-faults/results`, and exits with 1 if a fault other than `ignore-limit` made no test fail. `target/openid-suite/results/summary.md` has the counts, and `results.json` the HTTP messages of every test with a finding.
+It takes about 5 minutes, and exits with 1 if a test fails or doesn't finish. `target/openid-suite/results/summary.md` has the counts, and `results.json` the HTTP messages of every test with a finding.
 
 The suite runs in containers without internet access, from the images that its own pipeline publishes. `compose.yaml` pins their digests. `PDP=<file>` uses a `certification-pdp` that you built for Linux, instead of building it.
 

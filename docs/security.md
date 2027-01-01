@@ -10,6 +10,32 @@
 | PDP, after TLS verification | Yes | The client uses its decisions. Malformed responses are errors. |
 | PDP metadata | Partly | Endpoints of another origin are rejected, because the client sends its credentials there. |
 
+## Your responsibilities
+
+### PDP
+
+- **Use TLS:** Terminate it in your HTTP server, or in a proxy on the same machine or a trusted network.
+- **Authenticate every PEP:** A PEP that can ask any question can find out your policies ([section 11.2](https://openid.net/specs/authorization-api-1_0.html#section-11.2)). Compare API keys in constant time, or compare their hashes.
+- **Limit the rate:** `Limits` restricts concurrent requests, not requests per second. Return `ErrorCode::TooManyRequests` from `authenticate`, or use a proxy.
+- **Limit each PEP:** All PEPs share the limits. One of them can take all places of `max_concurrent_requests` or `max_concurrent_searches`, and the others get a 503. If several PEPs use your PDP, [limit each of them](guide.md#limit-each-pep). A proxy can do this only if it can tell them apart.
+- **Limit slow requests:** A request takes its place before `authenticate`, also without valid credentials. It can hold it for `authentication_timeout`, and then for `body_timeout` while the body arrives. Lower both, or have the proxy receive the whole request first.
+- **Limit connections, streams, and headers:** `Limits` doesn't include what the HTTP server reads and buffers. [Set its own limits](guide.md#set-the-limits-of-the-http-server), such as 16 streams for each HTTP/2 connection.
+- **Plan the memory:** Up to `max_concurrent_requests` parsed bodies are in memory at the same time. With the default `max_values`, the worst body took 6.5 MB (measured on x86-64 Linux), which is 1.7 GB for 256 requests. A search can hold its body twice. Lower `max_concurrent_requests` or `max_values` if that's too much.
+- **Plan for slow readers:** A request keeps its places in `max_concurrent_requests` and `max_concurrent_searches` until its response is sent, for at most `response_timeout`. This limits the memory for unsent responses to `max_concurrent_searches` pages of `max_page_size` results, and `max_concurrent_requests` decisions or batches. A PEP that doesn't read its responses can take all places until then, so limit each PEP. Lower `response_timeout` if the network to your PEPs is fast.
+- **Keep errors short:** Don't put host names, queries, or user data in `Error::message`.
+- **Sign metadata with `exp`:** `Client` rejects a JWT without it. It would stay valid after you replace it, so whoever can change the response could return an old one.
+- **Protect `page_token_key`:** Whoever has it can create page tokens for any caller. PDPs with neither an `identifier` nor a `base_path` need different keys, because a token of one is valid at the other. Your `Pdp` must still check what the caller may see.
+
+### PEP
+
+- **Allow access only for a permit:** Deny it for `Ok` with a denial and for every `Err`.
+- **Read the `context` of a permit:** If you don't recognize something in it, deny access. If you don't expect a context, use `is_unconditional_permit`.
+- **Keep `RequestIdCheck::Required`:** With `IfPresent` or `Off`, a proxy that mixes up responses can return the answer to another request, such as a permit for another user. The PDP itself must return the header. A proxy that writes it makes every response look right.
+- **Use a new ID for each `with_request_id`:** Two requests with the same `X-Request-ID` have no protection from mixed-up responses. An ID from a user's request isn't unique, because the user can choose it.
+- **Send verified values:** Get the subject from an authenticated session, not from the request of the user.
+- **Evaluate before access:** Search results can be outdated. Use them to build a list, not to grant access.
+- **Treat `Error::message` as untrusted:** The PDP wrote it. Escape it before you log or show it.
+
 ## Security considerations of the specification
 
 | Section | Server | Client |
@@ -17,7 +43,6 @@
 | [11.1](https://openid.net/specs/authorization-api-1_0.html#section-11.1) Integrity and confidentiality | TLS is the task of your HTTP server or proxy. | `https` only, with certificate verification. `allow_http_on_loopback` permits `http` for loopback addresses. |
 | [11.2](https://openid.net/specs/authorization-api-1_0.html#section-11.2) Sender authentication | `Pdp::authenticate` is required, and runs before the body is read. | Bearer tokens, headers, and client certificates |
 | [11.3](https://openid.net/specs/authorization-api-1_0.html#section-11.3) Authentication failure | 401 with `WWW-Authenticate` | `ErrorKind::Status(401)` |
-| [11.4](https://openid.net/specs/authorization-api-1_0.html#section-11.4) Trust | The PDP trusts the values of the PEP. | |
 | [11.5](https://openid.net/specs/authorization-api-1_0.html#section-11.5) JSON payloads | [Strict parsing](reference.md#strict-parsing) of requests | The same for responses |
 | [11.6](https://openid.net/specs/authorization-api-1_0.html#section-11.6) Response integrity | Not supported: responses aren't signed. | Not supported |
 | [11.7](https://openid.net/specs/authorization-api-1_0.html#section-11.7) Denial of service | [Limits](reference.md#server-limits). There is no rate limit. | Limits on time and response size |
@@ -69,32 +94,6 @@
 - Only the claims count. A JWT without `policy_decision_point` or `access_evaluation_endpoint` is rejected, and so is one with a `typ` other than `JWT` or `application/jwt`, such as an access token of the same issuer. An endpoint or a capability that is only in the plain metadata is ignored.
 - The result goes through the same validation: `policy_decision_point`, URL scheme, and origin.
 - `exp` is checked only during `discover`. `Client::metadata_max_age` ends with it, whatever `Cache-Control` says.
-
-## Your responsibilities
-
-### PDP
-
-- **Use TLS:** Terminate it in your HTTP server, or in a proxy on the same machine or a trusted network.
-- **Authenticate every PEP:** A PEP that can ask any question can find out your policies ([section 11.2](https://openid.net/specs/authorization-api-1_0.html#section-11.2)). Compare API keys in constant time, or compare their hashes.
-- **Limit the rate:** `Limits` restricts concurrent requests, not requests per second. Return `ErrorCode::TooManyRequests` from `authenticate`, or use a proxy.
-- **Limit each PEP:** All PEPs share the limits. One of them can take all places of `max_concurrent_requests` or `max_concurrent_searches`, and the others get a 503. If several PEPs use your PDP, [limit each of them](guide.md#limit-each-pep). A proxy can do this only if it can tell them apart.
-- **Limit slow requests:** A request takes its place before `authenticate`, also without valid credentials. It can hold it for `authentication_timeout`, and then for `body_timeout` while the body arrives. Lower both, or have the proxy receive the whole request first.
-- **Limit connections, streams, and headers:** `Limits` doesn't include what the HTTP server reads and buffers. [Set its own limits](guide.md#set-the-limits-of-the-http-server), such as 16 streams for each HTTP/2 connection.
-- **Plan the memory:** Up to `max_concurrent_requests` parsed bodies are in memory at the same time. With the default `max_values`, the worst body took 6.5 MB (measured on x86-64 Linux), which is 1.7 GB for 256 requests. A search can hold its body twice. Lower `max_concurrent_requests` or `max_values` if that's too much.
-- **Plan for slow readers:** A request keeps its places in `max_concurrent_requests` and `max_concurrent_searches` until its response is sent, for at most `response_timeout`. This limits the memory for unsent responses to `max_concurrent_searches` pages of `max_page_size` results, and `max_concurrent_requests` decisions or batches. A PEP that doesn't read its responses can take all places until then, so limit each PEP. Lower `response_timeout` if the network to your PEPs is fast.
-- **Keep errors short:** Don't put host names, queries, or user data in `Error::message`.
-- **Sign metadata with `exp`:** `Client` rejects a JWT without it. It would stay valid after you replace it, so whoever can change the response could return an old one.
-- **Protect `page_token_key`:** Whoever has it can create page tokens for any caller. PDPs with neither an `identifier` nor a `base_path` need different keys, because a token of one is valid at the other. Your `Pdp` must still check what the caller may see.
-
-### PEP
-
-- **Allow access only for a permit:** Deny it for `Ok` with a denial and for every `Err`.
-- **Read the `context` of a permit:** If you don't recognize something in it, deny access. If you don't expect a context, use `is_unconditional_permit`.
-- **Keep `RequestIdCheck::Required`:** With `IfPresent` or `Off`, a proxy that mixes up responses can return the answer to another request, such as a permit for another user. The PDP itself must return the header. A proxy that writes it makes every response look right.
-- **Use a new ID for each `with_request_id`:** Two requests with the same `X-Request-ID` have no protection from mixed-up responses. An ID from a user's request isn't unique, because the user can choose it.
-- **Send verified values:** Get the subject from an authenticated session, not from the request of the user.
-- **Evaluate before access:** Search results can be outdated. Use them to build a list, not to grant access.
-- **Treat `Error::message` as untrusted:** The PDP wrote it. Escape it before you log or show it.
 
 ## Report a vulnerability
 

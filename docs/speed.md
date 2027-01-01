@@ -1,8 +1,30 @@
 # Benchmarks
 
-Requests over HTTP to servers with an AuthZEN API, and to an HTTP server that returns the same bytes for each request ("HTTP only"). Each server had one CPU. Each figure is for the HTTP server and the policy engine of a product together. **authzen-rust has no policy engine:** its policy here is a Rust function, so its figures are the cost of the AuthZEN API alone. Compare the other products with [rego-rust-server](https://github.com/samuelwd/rego-rust/blob/main/docs/server.md) and [xacml-rust-server](https://github.com/samuelwd/xacml-rust/blob/main/docs/server.md), which use the same `PdpService` with a policy engine, and evaluate the same policies as OPA and AuthzForce.
+What authzen-rust costs for each call, and servers with an AuthZEN API compared over HTTP.
+
+## Library
+
+Time of one call in one thread, without a network. The median of 5 rounds of 1 second, with the lowest and highest round in parentheses:
+
+<!-- library: written by bench/table.py -->
+| Call | Median, µs | 99th percentile, µs |
+|---|---|---|
+| `PdpService`, evaluation | 5.38 (5.23 to 5.40) | 9.28 (7.55 to 9.71) |
+| `PdpService`, batch of 50 | 154.46 (153.13 to 158.80) | 274.08 (208.16 to 290.62) |
+| `PdpService`, resource search | 6.28 (6.24 to 6.31) | 10.56 (10.10 to 11.42) |
+| `EvaluationRequest::from_slice` | 1.26 (1.25 to 1.28) | 2.19 (1.89 to 2.38) |
+| `EvaluationsRequest::from_slice`, batch of 50 | 84.61 (84.47 to 93.03) | 131.79 (114.78 to 163.53) |
+| `EvaluationRequest` to JSON | 0.14 (0.14 to 0.14) | 0.27 (0.21 to 0.32) |
+| `Decision::from_slice` | 0.17 (0.17 to 0.17) | 0.28 (0.24 to 0.31) |
+| The policy alone | 0.07 (0.07 to 0.08) | 0.13 (0.13 to 0.17) |
+| Nothing, which is the cost of the clock | 0.02 (0.02 to 0.02) | 0.03 (0.02 to 0.03) |
+<!-- end of library -->
+
+`PdpService` includes reading the body, the [strict JSON parser](reference.md#strict-parsing), a tokio task with a deadline for each evaluation, the policy, and the response. The policy is a Rust function that compares strings.
 
 ## Servers
+
+Requests over HTTP, with one CPU for each server. The figures include the HTTP server and the policy engine. authzen-rust has no policy engine: its policy here is a Rust function, so its row is the cost of the API alone. "HTTP only" is a server that returns the same bytes for each request.
 
 "Requests/s" and "CPU per request" are at the highest rate. The latencies and the memory are at 250 requests, or 50 batches, per second. With several rounds, each cell has their median, with the lowest and highest round in parentheses.
 
@@ -47,26 +69,6 @@ Requests over HTTP to servers with an AuthZEN API, and to an HTTP server that re
 | Topaz | 6,902 (6,857 to 6,915) | 145 (145 to 146) | 0.23 (0.22 to 0.23) | 0.81 (0.81 to 0.94) | 13.9 |
 <!-- end of servers -->
 
-## Library
-
-Time of one call in one thread, without a network. The median of 5 rounds of 1 second, with the lowest and highest round in parentheses:
-
-<!-- library: written by bench/table.py -->
-| Call | Median, µs | 99th percentile, µs |
-|---|---|---|
-| `PdpService`, evaluation | 5.38 (5.23 to 5.40) | 9.28 (7.55 to 9.71) |
-| `PdpService`, batch of 50 | 154.46 (153.13 to 158.80) | 274.08 (208.16 to 290.62) |
-| `PdpService`, resource search | 6.28 (6.24 to 6.31) | 10.56 (10.10 to 11.42) |
-| `EvaluationRequest::from_slice` | 1.26 (1.25 to 1.28) | 2.19 (1.89 to 2.38) |
-| `EvaluationsRequest::from_slice`, batch of 50 | 84.61 (84.47 to 93.03) | 131.79 (114.78 to 163.53) |
-| `EvaluationRequest` to JSON | 0.14 (0.14 to 0.14) | 0.27 (0.21 to 0.32) |
-| `Decision::from_slice` | 0.17 (0.17 to 0.17) | 0.28 (0.24 to 0.31) |
-| The policy alone | 0.07 (0.07 to 0.08) | 0.13 (0.13 to 0.17) |
-| Nothing, which is the cost of the clock | 0.02 (0.02 to 0.02) | 0.03 (0.02 to 0.03) |
-<!-- end of library -->
-
-`PdpService` includes reading the body, the [strict JSON parser](reference.md#strict-parsing), a tokio task with a deadline for each evaluation, the policy, and the response. The policy is a Rust function that compares strings.
-
 ## Requests
 
 | Name | Request |
@@ -79,24 +81,24 @@ The policy and data are those of the [certification scenario](https://openid.git
 
 ## Compared servers
 
-Each figure is for a policy engine and its HTTP server together, with the settings in [`bench/`](../bench) at commit `be2427f`:
+The settings are in [`bench/`](../bench):
 
 | Server | Version | What decides |
 |---|---|---|
-| authzen-rust | 0.1.0, commit `99017b4` | [`certification-pdp`](../crates/certification-pdp/src/main.rs): `PdpService` on hyper, with the policy as a Rust function. There's no policy engine. |
+| authzen-rust | 0.1.0 | [`certification-pdp`](../crates/certification-pdp/src/main.rs): `PdpService` on hyper, with the policy as a Rust function |
 | [AuthzForce AuthZEN PDP](https://github.com/authzforce/authzen) | 0.2.0 | An XACML policy |
 | [Cerbos](https://github.com/cerbos/cerbos) | 0.58.0 | A resource policy with CEL conditions |
 | [Keycloak](https://github.com/keycloak/keycloak) | 26.8.4, feature `authzen` | Scope permissions in its database (H2, in memory) |
 | [OPA](https://github.com/open-policy-agent/opa) with [opa-authzen-plugin](https://github.com/dyokto/opa-authzen-plugin) | Plugin 0.14.0, with OPA 1.23.3 | A Rego policy |
 | [OpenFGA](https://github.com/openfga/openfga) | 1.23.1, experiment `authzen` | Relationship tuples, in memory |
-| [rego-rust-server](https://github.com/samuelwd/rego-rust/blob/main/docs/server.md) | 0.1.0, commit `178bb84` | The Rego policy of OPA |
+| [rego-rust-server](https://github.com/samuelwd/rego-rust/blob/main/docs/server.md) | 0.1.0 | The Rego policy of OPA |
 | [Topaz](https://github.com/aserto-dev/topaz) | 0.33.32 | Relations in its directory (a bbolt file) |
-| [xacml-rust-server](https://github.com/samuelwd/xacml-rust/blob/main/docs/server.md) | 0.1.0, commit `b548d8c` | The XACML policy of AuthzForce |
+| [xacml-rust-server](https://github.com/samuelwd/xacml-rust/blob/main/docs/server.md) | 0.1.0 | The XACML policy of AuthzForce |
 | HTTP only | `examples/floor.rs` | Nothing. It reads the body, and returns the same 17 bytes each time, on the HTTP server of `certification-pdp`. |
 
 These differences limit the comparison:
 
-- An engine that evaluates a policy language, or reads relationships from a store, does more than a compiled Rust function. The figures of authzen-rust are the cost of the AuthZEN layer. Add the time of your own engine.
+- An engine that evaluates a policy language, or reads relationships from a store, does more than a compiled Rust function.
 - Keycloak verifies an access token on each request. The others run without authentication.
 - The AuthzForce AuthZEN PDP has only the Access Evaluation API. Cerbos, Keycloak, rego-rust-server, and xacml-rust-server have no Search APIs.
 - Cerbos, OpenFGA, and Topaz pass each request from an HTTP gateway to a gRPC server in the same process.

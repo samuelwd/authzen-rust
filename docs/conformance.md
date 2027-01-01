@@ -21,6 +21,17 @@
 | [10.1](https://openid.net/specs/authorization-api-1_0.html#section-10.1) HTTPS binding, errors, `X-Request-ID` | Yes, without TLS | Yes |
 | [11](https://openid.net/specs/authorization-api-1_0.html#section-11) Security considerations | [By section](security.md#security-considerations-of-the-specification) | [By section](security.md#security-considerations-of-the-specification) |
 
+## Not covered
+
+| Feature | Section | Behavior |
+|---|---|---|
+| Signed authorization responses | [11.6](https://openid.net/specs/authorization-api-1_0.html#section-11.6) | Responses are never signed. The client ignores a signature. |
+| `signed_metadata` with a MAC | [9.1.3](https://openid.net/specs/authorization-api-1_0.html#section-9.1.3) | The client rejects it. A party that can verify a MAC can also create it. |
+| Other members of `options` | [7.1.2](https://openid.net/specs/authorization-api-1_0.html#section-7.1.2) | `EvaluationsRequest::options` has them. `PdpService` ignores them and doesn't pass them to the `Pdp`. |
+| Other members of `page` | [8.2.1](https://openid.net/specs/authorization-api-1_0.html#section-8.2.1) | Ignored. `page.properties` is passed to the `Pdp`. |
+| Transitive search | [8.1](https://openid.net/specs/authorization-api-1_0.html#section-8.1) | Recommended by the specification. It depends on your `Pdp`. |
+| Other transports | [10](https://openid.net/specs/authorization-api-1_0.html#section-10) | HTTPS with JSON only |
+
 ## Errata
 
 | Section | Change | Behavior |
@@ -46,15 +57,7 @@ Run it against the server, the client, and the blocking client of this repositor
 cargo test -p authzen-rust --features server,signed-metadata --test conformance -- --nocapture
 ```
 
-`scripts/check.sh` runs it too. A warning fails the test, like a failure, except for the known difference below.
-
-| Run | Cases | Passed | Failed | Not run |
-|---|---|---|---|---|
-| Server over HTTPS, with `Found::all` | 188 | 187 | 0 | 1: `AR-T11` needs an `http` address |
-| Server over HTTP, with `Found::page` | 188 | 188 | 0 | 0 |
-| Server over HTTP, with `Found::all` and a `page_size` of 10 | 188 | 188 | 0 | 0 |
-| `Client` | 83 | 83 | 0 | 0 |
-| `blocking::Client` | 83 | 83 | 0 | 0 |
+All 188 cases for a server and all 83 for a client pass, except for the known difference below.
 
 80 of the 188 server cases are the AuthZEN Working Group's [certification scenario](https://github.com/openid/authzen/blob/main/certification/authorization-api-1_0-scenario.md).
 
@@ -71,17 +74,6 @@ cargo run -p authzen-rust-conformance -- server https://pdp.example.com
 | Case | Section | The suite expects | authzen-rust |
 |---|---|---|---|
 | `AR-CT05`: the server closes an idle connection | [10.1](https://openid.net/specs/authorization-api-1_0.html#section-10.1) | A decision for the next request | `ErrorKind::Transport` if the server closes the connection while the request is on its way. In all other cases the client opens a new connection. [RFC 9110, section 9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) advises against an automatic retry of a POST. The case then ends with a warning, which the tests accept for `Client`. |
-
-## Not covered
-
-| Feature | Section | Behavior |
-|---|---|---|
-| Signed authorization responses | [11.6](https://openid.net/specs/authorization-api-1_0.html#section-11.6) | Responses are never signed. The client ignores a signature. |
-| `signed_metadata` with a MAC | [9.1.3](https://openid.net/specs/authorization-api-1_0.html#section-9.1.3) | The client rejects it. A party that can verify a MAC can also create it. |
-| Other members of `options` | [7.1.2](https://openid.net/specs/authorization-api-1_0.html#section-7.1.2) | `EvaluationsRequest::options` has them. `PdpService` ignores them and doesn't pass them to the `Pdp`. |
-| Other members of `page` | [8.2.1](https://openid.net/specs/authorization-api-1_0.html#section-8.2.1) | Ignored. `page.properties` is passed to the `Pdp`. |
-| Transitive search | [8.1](https://openid.net/specs/authorization-api-1_0.html#section-8.1) | Recommended by the specification. It depends on your `Pdp`. |
-| Other transports | [10](https://openid.net/specs/authorization-api-1_0.html#section-10) | HTTPS with JSON only |
 
 ## Choices
 

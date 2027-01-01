@@ -2,7 +2,7 @@
 
 [OpenID AuthZEN Authorization API 1.0](https://openid.net/specs/authorization-api-1_0.html) for Rust: request and response types, a server for PDPs (Policy Decision Points), and a client for PEPs (Policy Enforcement Points).
 
-The server calls your policy engine through the `Pdp` trait. The client works with any AuthZEN PDP. authzen-rust has no policy language of its own.
+AuthZEN is the standard HTTP API with which an application asks a policy engine whether a user may do something. The server calls your policy engine through the `Pdp` trait. The client works with any AuthZEN PDP. authzen-rust has no policy language of its own.
 
 ## Features
 
@@ -13,7 +13,7 @@ The server calls your policy engine through the `Pdp` trait. The client works wi
 - [Subject, Resource, and Action Search](https://openid.net/specs/authorization-api-1_0.html#section-8), with pagination
 - [PDP metadata](https://openid.net/specs/authorization-api-1_0.html#section-9), with `signed_metadata`
 
-[Conformance](https://github.com/samuelwd/authzen-rust/blob/main/docs/conformance.md) lists each section of the specification. The server passes the AuthZEN tests of the [OpenID Foundation's conformance suite](https://github.com/samuelwd/authzen-rust/blob/main/docs/openid-suite.md). authzen-rust isn't certified by the OpenID Foundation.
+[Conformance](https://github.com/samuelwd/authzen-rust/blob/main/docs/conformance.md) lists each section of the specification. The server passes the AuthZEN tests of the [OpenID Foundation's conformance suite](https://github.com/samuelwd/authzen-rust/blob/main/docs/openid-suite.md).
 
 ### Interfaces
 
@@ -31,21 +31,16 @@ The server calls your policy engine through the `Pdp` trait. The client works wi
 
 - Page tokens that contain the state of a search. Instances with the same `page_token_key` accept each other's tokens
 - A failed evaluation in a batch is a denial with `context.error`, and the other evaluations continue
+- `BlockingPdp`, for a policy engine that isn't async
 - The metadata document, with the endpoints of the APIs in `Pdp::apis`
 - The `Error` of a failed request, with its source, in the extensions of the response, for your log
 
 ### Client
 
 - Endpoints from the metadata of the PDP, with `discover`
-- Bearer tokens, API keys in a header, and client certificates
+- Bearer tokens, fixed or from your function for each request, API keys in a header, and client certificates
 - All pages of a search, with `search_pages`
 - `is_unconditional_permit`, which is `true` only for a permit without obligations or another `context`
-
-### Extension points
-
-- **`Pdp`:** Authenticates the PEP, evaluates requests, and runs searches. All methods are async.
-- **`BlockingPdp`:** The same methods for an engine that blocks.
-- **`bearer_token_with`:** Supplies an access token for each request of the client.
 
 ### Safety
 
@@ -57,63 +52,6 @@ The server calls your policy engine through the `Pdp` trait. The client works wi
 - The client returns an `Err` for a redirect, a status other than 200, a wrong media type, a non-boolean `decision`, or a batch response of the wrong length
 - The client requires `https`, except for loopback addresses if you allow it
 - Contains no `unsafe` code
-
-## Performance
-
-Servers built on authzen-rust introduce notable performance gains by leveraging Rust, and the algorithmic improvements of their policy engines, over the following implementations with the same policy:
-
-- [OPA](https://github.com/open-policy-agent/opa) 1.23.3 with [opa-authzen-plugin](https://github.com/dyokto/opa-authzen-plugin) 0.14.0: 4.5x for an evaluation, and 15.0x for a batch of 50
-- [AuthzForce AuthZEN PDP](https://github.com/authzforce/authzen) 0.2.0: 1.8x for an evaluation
-
-<!-- summary: written by bench/table.py -->
-| Requests per second over HTTP | With authzen-rust | Compared with | Speedup |
-|---|---|---|---|
-| Evaluation, Rego policy | 18,775 (rego-rust-server) | 4,147 (OPA) | 4.5x |
-| Batch of 50, Rego policy | 1,936 (rego-rust-server) | 129 (OPA) | 15.0x |
-| Evaluation, XACML policy | 25,826 (xacml-rust-server) | 13,758 (AuthzForce) | 1.8x |
-<!-- end of summary -->
-
-Measured on an Intel Xeon Platinum 8375C, with one CPU for each server and 32 connections. The figures include the HTTP server and the policy engine. [rego-rust-server](https://github.com/samuelwd/rego-rust/blob/main/docs/server.md) and [xacml-rust-server](https://github.com/samuelwd/xacml-rust/blob/main/docs/server.md) use `PdpService` with a policy engine of their own.
-
-Time that authzen-rust adds to your policy engine, for one call in one thread without a network:
-
-<!-- calls: written by bench/table.py -->
-| Call | Median, µs | 99th percentile, µs |
-|---|---|---|
-| `PdpService`, evaluation | 5.38 | 9.28 |
-| `PdpService`, batch of 50 | 154.46 | 274.08 |
-| `PdpService`, resource search | 6.28 | 10.56 |
-<!-- end of calls -->
-
-This includes the JSON parser, a tokio task with a deadline for each evaluation, and a policy that is a Rust function (0.07 µs).
-
-[Benchmarks](https://github.com/samuelwd/authzen-rust/blob/main/docs/speed.md) has the method, latencies, CPU time, and memory, and the figures of Cerbos, Keycloak, OpenFGA, and Topaz, which had policies of their own.
-
-## FIPS mode
-
-In FIPS mode, authzen-rust does its cryptography in one of these FIPS 140-3 validated modules:
-
-| Module | Feature | FIPS 140-3 validation | Tested systems |
-|---|---|---|---|
-| AWS-LC 4 Cryptographic Module (static), version 4.0.0 | `server-fips-aws-lc` instead of `server`. `fips-aws-lc` with `client` or `signed-metadata`. | Level 1, certificate [5596](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5596), active until November 18, 2031 | Amazon Linux 2023, on Intel Xeon, AMD EPYC, and Graviton4 processors |
-| OpenSSL FIPS Provider, version 3.5.9 | `server-fips` instead of `server` | Level 1, certificate [5586](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5586), active until November 12, 2031 | Ubuntu, Debian 11.5 and 12, FreeBSD, Windows, and macOS, on the processors in the security policy |
-
-The API is the same, and a program uses one of the modules:
-
-- **AWS-LC:** For the server, the client, and signed metadata. The module becomes part of your program, on Linux. By default, the build compiles a later version than the certified one, so [build and link the certified version](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md#link-the-certified-version) yourself.
-- **OpenSSL:** For the server only. You install and configure OpenSSL and its module.
-
-See [Compliance](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md#compliance) for the Rust libraries that call the module and what you must check, and [FIPS mode](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md) for the setup and all limits.
-
-## Limitations
-
-Not supported:
-
-- Signed authorization responses ([section 11.6](https://openid.net/specs/authorization-api-1_0.html#section-11.6))
-- `signed_metadata` with a MAC (`HS256`, `HS384`, `HS512`)
-- Transports other than HTTPS with JSON
-
-`PdpService` doesn't terminate TLS, verify access tokens, or limit the request rate. Do this in your HTTP server, your `Pdp::authenticate`, or a reverse proxy.
 
 ## System requirements
 
@@ -217,6 +155,63 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 `evaluate` returns a `Result<Decision, Error>`. Use it to log errors, or if your PDP adds a `context` to permits, for example with obligations. Deny access for every `Err`.
 
 See the [guide](https://github.com/samuelwd/authzen-rust/blob/main/docs/guide.md) for blocking engines, searches, batches, client certificates, and `signed_metadata`.
+
+## Performance
+
+Servers built on authzen-rust introduce notable performance gains by leveraging Rust, and the algorithmic improvements of their policy engines, over the following implementations with the same policy:
+
+- [OPA](https://github.com/open-policy-agent/opa) 1.23.3 with [opa-authzen-plugin](https://github.com/dyokto/opa-authzen-plugin) 0.14.0: 4.5x for an evaluation, and 15.0x for a batch of 50
+- [AuthzForce AuthZEN PDP](https://github.com/authzforce/authzen) 0.2.0: 1.8x for an evaluation
+
+<!-- summary: written by bench/table.py -->
+| Requests per second over HTTP | With authzen-rust | Compared with | Speedup |
+|---|---|---|---|
+| Evaluation, Rego policy | 18,775 (rego-rust-server) | 4,147 (OPA) | 4.5x |
+| Batch of 50, Rego policy | 1,936 (rego-rust-server) | 129 (OPA) | 15.0x |
+| Evaluation, XACML policy | 25,826 (xacml-rust-server) | 13,758 (AuthzForce) | 1.8x |
+<!-- end of summary -->
+
+Measured on an Intel Xeon Platinum 8375C, with one CPU for each server and 32 connections. The figures include the HTTP server and the policy engine. [rego-rust-server](https://github.com/samuelwd/rego-rust/blob/main/docs/server.md) and [xacml-rust-server](https://github.com/samuelwd/xacml-rust/blob/main/docs/server.md) use `PdpService` with a policy engine of their own.
+
+Time that authzen-rust adds to your policy engine, for one call in one thread without a network:
+
+<!-- calls: written by bench/table.py -->
+| Call | Median, µs | 99th percentile, µs |
+|---|---|---|
+| `PdpService`, evaluation | 5.38 | 9.28 |
+| `PdpService`, batch of 50 | 154.46 | 274.08 |
+| `PdpService`, resource search | 6.28 | 10.56 |
+<!-- end of calls -->
+
+This includes the JSON parser, a tokio task with a deadline for each evaluation, and a policy that is a Rust function (0.07 µs).
+
+[Benchmarks](https://github.com/samuelwd/authzen-rust/blob/main/docs/speed.md) has the method, latencies, CPU time, and memory, and the figures of Cerbos, Keycloak, OpenFGA, and Topaz, which had policies of their own.
+
+## FIPS mode
+
+In FIPS mode, authzen-rust does its cryptography in one of these FIPS 140-3 validated modules:
+
+| Module | Feature | FIPS 140-3 validation | Tested systems |
+|---|---|---|---|
+| AWS-LC 4 Cryptographic Module (static), version 4.0.0 | `server-fips-aws-lc` instead of `server`. `fips-aws-lc` with `client` or `signed-metadata`. | Level 1, certificate [5596](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5596), active until November 18, 2031 | Amazon Linux 2023, on Intel Xeon, AMD EPYC, and Graviton4 processors |
+| OpenSSL FIPS Provider, version 3.5.9 | `server-fips` instead of `server` | Level 1, certificate [5586](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5586), active until November 12, 2031 | Ubuntu, Debian 11.5 and 12, FreeBSD, Windows, and macOS, on the processors in the security policy |
+
+The API is the same, and a program uses one of the modules:
+
+- **AWS-LC:** For the server, the client, and signed metadata. The module becomes part of your program, on Linux. By default, the build compiles a later version than the certified one, so [build and link the certified version](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md#link-the-certified-version) yourself.
+- **OpenSSL:** For the server only. You install and configure OpenSSL and its module.
+
+See [Compliance](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md#compliance) for the Rust libraries that call the module and what you must check, and [FIPS mode](https://github.com/samuelwd/authzen-rust/blob/main/docs/fips.md) for the setup and all limits.
+
+## Limitations
+
+Not supported:
+
+- Signed authorization responses ([section 11.6](https://openid.net/specs/authorization-api-1_0.html#section-11.6))
+- `signed_metadata` with a MAC (`HS256`, `HS384`, `HS512`)
+- Transports other than HTTPS with JSON
+
+`PdpService` doesn't terminate TLS, verify access tokens, or limit the request rate. Do this in your HTTP server, your `Pdp::authenticate`, or a reverse proxy.
 
 ## Documentation
 

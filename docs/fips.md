@@ -36,9 +36,7 @@ If you must use validated cryptography:
 
 1. **Version:** Use the version that the certificate names. By default, a build with AWS-LC compiles a later version, which this certificate doesn't cover. [Link the certified version](#link-the-certified-version) instead. For OpenSSL, install 3.5.9. The FIPS module of another vendor, such as a Linux distribution, needs a certificate of its own.
 2. **System:** Run your program on a system that the security policy lists. A container uses the kernel and processor of its host.
-3. **Configuration:** Build, install, and configure the module as its security policy requires.
-4. **Other cryptography:** Check the other crates in your program with `cargo tree -e normal,build`.
-5. **Assessor:** Ask your assessor about [two steps of TLS and RSA keys with a small exponent](#approved-operations), if you use the client with AWS-LC.
+3. **Assessor:** Ask your assessor about [two steps of TLS and RSA keys with a small exponent](#approved-operations), if you use the client with AWS-LC.
 
 ## Choose a module
 
@@ -49,7 +47,6 @@ If you must use validated cryptography:
 | `signed_metadata` in the client | `fips-aws-lc` with `signed-metadata` | Not available |
 | Types alone | `fips-aws-lc`, which adds nothing | `fips`, which adds nothing |
 | Module | Linked into the program | A file that OpenSSL loads |
-| Certificate | [5596](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5596), for a [version that you build yourself](#link-the-certified-version) | [5586](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5586) |
 | Systems | Linux | Those of OpenSSL |
 
 `server-fips-aws-lc` includes `fips-aws-lc`, and `server-fips` includes `fips`. Both replace `server` and have the same API.
@@ -142,22 +139,12 @@ These checks can't tell which version of the module is linked, or whether it was
 
 ### Approved operations
 
-AWS-LC has an indicator that shows whether an operation was approved. `aws-lc-rs` has no function that returns it. These results are from a separate program, with AWS-LC FIPS 4.0.0 on Linux x86-64:
+AWS-LC has an indicator that shows whether an operation was approved. `aws-lc-rs` has no function that returns it. Measured with AWS-LC FIPS 4.0.0 on Linux x86-64, it reports every operation of authzen-rust as approved, except for two steps of a TLS connection:
 
-| Operation | Approved |
-|---|---|
-| SHA-256, HMAC-SHA256, and the random key of page tokens | Yes |
-| Random request IDs | Yes |
-| Signatures of `signed_metadata`, with each accepted algorithm | Yes |
-| TLS 1.2 and 1.3: key pairs, key exchange, handshake hashes, signatures, and encryption and decryption of records | Yes, with each algorithm that the client offers |
-| TLS 1.2: derivation of the extended master secret | Yes |
-| TLS 1.2: derivation of the record keys and of the `Finished` messages | Not reported |
-| TLS 1.3: HKDF-Expand, and HMAC of the `Finished` messages | Yes |
-| TLS 1.3: HKDF-Extract | Not reported |
-| Verification with an RSA key of 2,049 bits | No, so authzen-rust refuses it |
-| AES-GCM with a nonce from outside the module, to check the measurement | No. authzen-rust doesn't use it. |
+- **TLS 1.2:** The derivation of the record keys and of the `Finished` messages
+- **TLS 1.3:** HKDF-Extract
 
-For the operations with "Not reported", the indicator stays at 0 in every connection, with rustls's own FIPS settings too. The module computes both. Its code sets the indicator of the TLS 1.2 derivation only for the label `extended master secret`, and has no indicator for HKDF-Extract alone. The module's security policy lists HKDF and the TLS 1.2 key derivation with the extended master secret as approved algorithms, but also says that the indicator shows which services are approved. If you must show that every operation is approved, ask your assessor about these two.
+The module computes both. Its code sets the indicator of the TLS 1.2 derivation only for the label `extended master secret`, and has no indicator for HKDF-Extract alone. The module's security policy lists HKDF and the TLS 1.2 key derivation with the extended master secret as approved algorithms, but also says that the indicator shows which services are approved. If you must show that every operation is approved, ask your assessor about these two.
 
 The indicator doesn't depend on the length of an HMAC key or the exponent of an RSA key. authzen-rust accepts RSA keys with an exponent of 65,536 or less, such as 3, although FIPS 186-5 requires a larger exponent.
 
@@ -269,25 +256,7 @@ In both builds, the server overwrites its key in memory when its last clone is d
 
 ## Speed
 
-With OpenSSL, each operation costs about 4 µs for the checks, and more for OpenSSL's setup of the operation. Time of one resource search with `PdpService` in one thread, without a network, in µs:
-
-| Search | `server` | `server-fips` |
-|---|---|---|
-| The last page, without a token | 4.3 | 8.8 |
-| Creates a token | 4.8 | 15.7 |
-| Verifies a token and creates another | 5.3 | 22.5 |
-
-Evaluations cost the same in both builds. Each value is the lowest of several runs on an Intel Xeon Platinum 8375C that other programs used at the same time, so small differences don't count.
-
-The same with AWS-LC, for searches that find three records. The two tables can't be compared, because they were measured with different programs on different machines:
-
-| Search | `server` | `server-fips-aws-lc` |
-|---|---|---|
-| The last page, without a token | 4.4 | 4.8 |
-| Creates a token | 4.9 | 5.8 |
-| Verifies a token and creates another | 5.7 | 6.4 |
-
-An evaluation with the client over an open TLS 1.3 connection took 20 µs with and without `fips-aws-lc`. With a new connection for each evaluation, it took 0.8 to 1.0 ms in both builds, a range in which no difference was visible. The values in the second table and the 20 µs are each the lowest median of two runs of 4 seconds, on an AMD EPYC 9R45 that other programs used at the same time.
+Evaluations cost the same as in a normal build. With OpenSSL, a page of a search takes 5 to 17 µs longer, and with AWS-LC less than 1 µs. With AWS-LC, TLS of the client made no measurable difference.
 
 ## Run the tests
 
@@ -299,13 +268,7 @@ sh scripts/check-fips.sh [OpenSSL module folder]
 
 ### Tests with AWS-LC
 
-With [`AWS_LC_FIPS_SYS_SYSTEM_DIR` and `AWS_LC_FIPS_SYS_SYSTEM_BINDINGS`](#link-the-certified-version) set, the script also runs the tests with `fips-aws-lc`. They passed with AWS-LC FIPS 4.0.0 on Debian, which isn't the system of the certificate. They include:
-
-- All tests of the server, the client, and `signed_metadata`, and the [conformance suite](conformance.md#conformance-suite). Only the tests of [what is refused](#what-is-refused) expect another result than in a normal build.
-- TLS 1.2 and 1.3 with rustls and with `openssl s_server`, with client certificates, and with servers that offer only one key exchange or cipher suite, or no extended master secret
-- A client of the FIPS build with a server of a normal build, and the reverse
-- A module that can't be used, simulated in the test build. No server or client is built.
-- A search for functions of `aws-lc-sys` in the finished test program, which finds them in a normal build and none in the FIPS build
+With [`AWS_LC_FIPS_SYS_SYSTEM_DIR` and `AWS_LC_FIPS_SYS_SYSTEM_BINDINGS`](#link-the-certified-version) set, the script also runs the tests with `fips-aws-lc`.
 
 ### Tests with OpenSSL
 
@@ -314,13 +277,3 @@ With a folder, the script also runs the tests with `server-fips`. The folder con
 ```sh
 sh scripts/fips-env.sh <module folder> cargo test -p authzen-rust --features server-fips
 ```
-
-They include:
-
-- All tests of the server, and the [conformance suite](conformance.md#conformance-suite) against it
-- Page tokens recorded from version 0.1.0, which both builds create and accept, and the same tokens with changed bytes, which both refuse
-- Results compared with RustCrypto's, and examples published in FIPS 180-4 and RFC 4231
-- Processes without a module, with only OpenSSL's `default` provider, and without `default_properties`. No server is built in them.
-- Processes with another provider that offers SHA-256, Ed25519, or HMAC with `fips=yes`, before and after the module. No server is built in them.
-- A process whose default properties change after the server was built. Every search then returns 500.
-- Processes whose OpenSSL random numbers come from another function, or from another provider. The random key still comes from the module.
